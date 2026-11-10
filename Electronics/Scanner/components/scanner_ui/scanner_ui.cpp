@@ -1,3 +1,4 @@
+#include <atomic>
 #include <stdio.h>
 #include <string.h>
 
@@ -32,7 +33,7 @@ namespace {
 
     // what the modal shows; only the scanner task touches these
     scan_preview_t order = {};
-    bool modal_open = false;      // isModalOpen: YES / NO / E only work while it is
+    std::atomic<bool> modal_open{false};   // isModalOpen: YES / NO / E only work while it is (the panel task reads it too)
 
 
     void send(cmd_type_t type, const char *uid = nullptr)
@@ -214,3 +215,4 @@ void scanner_ui_no_card()             { send(cmd_type_t::NO_CARD); }
 void scanner_ui_yes()                 { send(cmd_type_t::YES); }
 void scanner_ui_no()                  { send(cmd_type_t::NO); }
 void scanner_ui_enhance()             { send(cmd_type_t::ENHANCE); }
+bool scanner_ui_order_open()          { return modal_open; }

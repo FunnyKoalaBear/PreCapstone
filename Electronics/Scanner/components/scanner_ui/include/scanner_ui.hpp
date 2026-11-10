@@ -13,3 +13,6 @@ void scanner_ui_no_card();               // the button's card window ran out
 void scanner_ui_yes();                   // YES: log the scan on the server (handleYesButton)
 void scanner_ui_no();                    // NO: reject it, nothing is sent (handleNoButton)
 void scanner_ui_enhance();               // E: blueprint view on / off (handleEnhanceButton)
+
+// true while an order card waits for YES / NO (panel button 1 means YES then, otherwise it reads a card)
+bool scanner_ui_order_open();

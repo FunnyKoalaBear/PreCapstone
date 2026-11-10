@@ -12,7 +12,7 @@ namespace {
 
     // --- Colors (scanner_ui.ino)
     constexpr uint16_t C_BG       = G::color565(77, 77, 77);      // #4D4D4D Workspace Grey
-    constexpr uint16_t C_HEADER   = G::color565(229, 171, 58);    // #E5AB3A Mustard Header
+    constexpr uint16_t C_HEADER   = G::color565(26, 84, 197);    // #E5AB3A Mustard Header
     constexpr uint16_t C_PANEL_BG = G::color565(247, 247, 247);   // #F7F7F7 Modal Right Pane
     constexpr uint16_t C_WHITE    = 0xFFFF;                       // Blueprint Left Pane
     constexpr uint16_t C_BLACK    = 0x0000;
