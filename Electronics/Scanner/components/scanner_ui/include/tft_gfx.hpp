@@ -46,6 +46,9 @@ public:
 
     bool in_band(int y, int h) const { return c_.in_band(y, h); }
 
+    // the band underneath, for drawing code shared with the Setter (its logo)
+    CANVAS &canvas() { return c_; }
+
 private:
     int draw_jp_char(const uint8_t *bits, int x, int y, int font);
     void draw_circle_helper(int x0, int y0, int rr, uint8_t corner, uint16_t color);

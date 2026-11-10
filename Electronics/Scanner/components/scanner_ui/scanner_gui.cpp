@@ -20,8 +20,31 @@ namespace {
     constexpr uint16_t C_TEXT     = G::color565(9, 9, 9);         // #090909 Main Text
     constexpr uint16_t C_GREEN    = G::color565(5, 150, 105);     // emerald-600 Line Progress past
     constexpr uint16_t C_GREY     = G::color565(212, 212, 216);   // neutral-300 Line Progress future
+    constexpr uint16_t C_HEADER_L = G::color565(245, 245, 245);   // logo panel, as on the Setter
+    constexpr uint16_t C_LOGO     = G::color565(51, 51, 51);      // logo, as on the Setter
 
     constexpr int HEADER_H = 48;
+    constexpr int LOGO_W = 156;     // light panel behind the logo, as on the Setter
+    constexpr int LOGO_DY = -6;     // the Setter's logo sits lower in its 54 px header; -6 centres it in this 48 px one
+
+
+    // IxZOQ logo, the same shapes as the Setter's draw_logo() (SetterUI.ino), moved up by LOGO_DY
+    void draw_logo(CANVAS &g)
+    {
+        const uint16_t c = C_LOGO;
+        const int d = LOGO_DY;
+        g.fill_rect(10, 14 + d, 6, 31, c);
+        g.thick_line(22, 22 + d, 41, 45 + d, 5, c);
+        g.thick_line(41, 22 + d, 22, 45 + d, 5, c);
+        g.fill_rect(50, 14 + d, 28, 5, c);
+        g.thick_line(75, 17 + d, 53, 42 + d, 6, c);
+        g.fill_rect(50, 40 + d, 28, 5, c);
+        g.fill_round_rect(85, 14 + d, 28, 31, 8, c);
+        g.fill_round_rect(91, 19 + d, 16, 21, 4, C_HEADER_L);
+        g.fill_round_rect(120, 14 + d, 28, 31, 8, c);
+        g.fill_round_rect(126, 19 + d, 16, 21, 4, C_HEADER_L);
+        g.thick_line(136, 34 + d, 150, 44 + d, 5, c);
+    }
 
 
     // ---------------------------------------------------------------- text from the server
@@ -379,10 +402,12 @@ namespace {
 void SCANNER_GUI::draw_header(G &gfx)
 {
     gfx.fill_rect(0, 0, 480, 48, C_HEADER);
-    gfx.set_text_color(C_TEXT, C_HEADER);
-    gfx.set_text_datum(G::ML_DATUM);
-    gfx.draw_string("SCANNER UI", 20, 24, 4);
 
+    // IxZOQ logo on a light panel, like the Setter's header (the sketch wrote "SCANNER UI" here)
+    gfx.fill_rect(0, 0, LOGO_W, 48, C_HEADER_L);
+    draw_logo(gfx.canvas());
+
+    gfx.set_text_color(C_TEXT, C_HEADER);
     gfx.set_text_datum(G::MR_DATUM);
     gfx.draw_string(clock_, 410, 24, 4);   // the sketch shows a fixed "16:20"
 
