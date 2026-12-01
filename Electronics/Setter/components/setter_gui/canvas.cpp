@@ -90,6 +90,57 @@ namespace {
         return (font == 4) ? large : small;
     }
 
+    // UI_FONT (Electronics/Scanner/tools/make_ui_font.py): proportional, with an advance width per glyph
+    extern const uint8_t ui18_start[] asm("_binary_ui18_bin_start");
+
+    struct ui_font_t {
+        uint32_t count = 0;
+        int size = 0;
+        int row_bytes = 0;
+        const uint8_t *codes = nullptr;     // count x uint16, sorted
+        const uint8_t *widths = nullptr;    // count x uint8 advance
+        const uint8_t *bitmaps = nullptr;   // count x (size * row_bytes), most significant bit = left pixel
+        int fallback = -1;                  // index of '?'
+
+        explicit ui_font_t(const uint8_t *data)
+        {
+            uint32_t s = 0;
+            memcpy(&count, data, 4);
+            memcpy(&s, data + 4, 4);
+            size = static_cast<int>(s);
+            row_bytes = (size + 7) / 8;
+            codes = data + 8;
+            widths = codes + 2 * count;
+            bitmaps = widths + count;
+            fallback = find('?');
+        }
+
+        // Binary search for the code point; the '?' glyph if the font doesn't have it
+        int find(uint32_t cp) const
+        {
+            uint32_t lo = 0, hi = count;
+            while (lo < hi) {
+                const uint32_t mid = (lo + hi) / 2;
+                const uint32_t c = codes[2 * mid] | (codes[2 * mid + 1] << 8);
+                if (c == cp) {
+                    return static_cast<int>(mid);
+                }
+                if (c < cp) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            return fallback;
+        }
+    };
+
+    const ui_font_t &ui_font()
+    {
+        static const ui_font_t font(ui18_start);
+        return font;
+    }
+
     void font_scale(int font, int &sx, int &sy)
     {
         switch (font) {
@@ -258,6 +309,15 @@ void CANVAS::thick_line(float x0, float y0, float x1, float y1, int thickness, u
 
 int CANVAS::text_width(const char *s, int font)
 {
+    if (font == UI_FONT) {
+        const ui_font_t &ui = ui_font();
+        int w = 0;
+        for (const char *p = s; *p;) {
+            const int i = ui.find(next_char(p));
+            w += i >= 0 ? ui.widths[i] : 0;
+        }
+        return w;
+    }
     int sx, sy;
     font_scale(font, sx, sy);
     const jp_font_t &jp = jp_font(font);
@@ -272,6 +332,10 @@ int CANVAS::text_width(const char *s, int font)
 
 void CANVAS::draw_text(const char *s, int x, int y, int font, datum_t datum, uint16_t fg)
 {
+    if (font == UI_FONT) {
+        draw_ui_text(s, x, y, datum, fg);
+        return;
+    }
     int sx, sy;
     font_scale(font, sx, sy);
     const jp_font_t &jp = jp_font(font);
@@ -342,5 +406,46 @@ void CANVAS::draw_text(const char *s, int x, int y, int font, datum_t datum, uin
             }
         }
         x += 8 * sx;
+    }
+}
+
+
+// UI_FONT text at the datum (same rule as draw_text: the middle datums centre on the line)
+void CANVAS::draw_ui_text(const char *s, int x, int y, datum_t datum, uint16_t fg)
+{
+    const ui_font_t &ui = ui_font();
+    if (datum != TOP_LEFT) {
+        y -= ui.size / 2;
+    }
+    if (datum == MIDDLE_CENTER) {
+        x -= text_width(s, UI_FONT) / 2;
+    } else if (datum == MIDDLE_RIGHT) {
+        x -= text_width(s, UI_FONT);
+    }
+    if (!in_band(y, ui.size)) {
+        return;
+    }
+    for (const char *p = s; *p;) {
+        const int i = ui.find(next_char(p));
+        if (i < 0) {
+            continue;
+        }
+        const uint8_t *bits = ui.bitmaps + i * ui.size * ui.row_bytes;
+        for (int row = 0; row < ui.size; row++) {
+            const uint8_t *line = bits + row * ui.row_bytes;
+            for (int col = 0; col < ui.size;) {
+                if (!(line[col / 8] & (0x80 >> (col % 8)))) {
+                    col++;
+                    continue;
+                }
+                int end = col;
+                while (end < ui.size && (line[end / 8] & (0x80 >> (end % 8)))) {
+                    end++;
+                }
+                span(y + row, x + col, x + end, fg);
+                col = end;
+            }
+        }
+        x += ui.widths[i];
     }
 }

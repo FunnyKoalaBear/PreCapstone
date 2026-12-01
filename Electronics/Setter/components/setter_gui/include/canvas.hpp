@@ -54,6 +54,8 @@ public:
     // Fonts are the 8x8 font scaled like TFT_eSPI's numbers: 1 = 8x8, 2 = 8x16, 4 = 16x24.
     // Japanese (UTF-8) uses the embedded Noto Sans JP bitmaps: 16 px for fonts 1 and 2, 24 px for font 4.
     // Characters missing from both fonts are drawn as '?'.
+    // UI_FONT: 18 px Noto Sans JP for Latin and Japanese (fonts/ui18.bin, the Scanner's), about 10% over font 2.
+    static constexpr int UI_FONT = 5;
     static int text_width(const char *s, int font);
     void draw_text(const char *s, int x, int y, int font, datum_t datum, uint16_t fg);
 
@@ -64,6 +66,7 @@ public:
     bool in_band(int y, int h) const { return y < band_y_ + band_h_ && y + h > band_y_; }
 
 private:
+    void draw_ui_text(const char *s, int x, int y, datum_t datum, uint16_t fg);
     void span(int y, int x0, int x1, uint16_t c);
     bool round_rect_span(int x, int y, int w, int h, int r, int row, int &x0, int &x1) const;
 

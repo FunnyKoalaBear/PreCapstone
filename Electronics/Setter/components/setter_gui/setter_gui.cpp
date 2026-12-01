@@ -687,39 +687,42 @@ void SETTER_GUI::draw_details(CANVAS &c, const setter_item_t &it)
     fit(it.part, 4, 270, value, sizeof(value));
     c.draw_text(value, rx, 70, 4, D::MIDDLE_CENTER, C_BLACK);
 
-    c.draw_text(tr("CUSTOMER DETAILS:"), tx, 100, 2, D::MIDDLE_LEFT, C_BLACK);
-    fit(it.customer, 2, 470 - tx - CANVAS::text_width(tr("CUSTOMER NAME: "), 2), value, sizeof(value));
+    // order details in the 18 px UI font, about 10% bigger than font 2; rows moved apart to fit
+    constexpr int F = CANVAS::UI_FONT;
+    c.draw_text(tr("CUSTOMER DETAILS:"), tx, 98, F, D::MIDDLE_LEFT, C_BLACK);
+    fit(it.customer, F, 470 - tx - CANVAS::text_width(tr("CUSTOMER NAME: "), F), value, sizeof(value));
     snprintf(line, sizeof(line), tr("CUSTOMER NAME: %s"), value);
-    c.draw_text(line, tx, 120, 2, D::MIDDLE_LEFT, C_BLACK);
-    fit(it.order_number[0] ? it.order_number : "-", 2, 470 - tx - CANVAS::text_width(tr("CUSTOMER ORDER NUMBER: "), 2),
+    c.draw_text(line, tx, 121, F, D::MIDDLE_LEFT, C_BLACK);
+    fit(it.order_number[0] ? it.order_number : "-", F, 470 - tx - CANVAS::text_width(tr("CUSTOMER ORDER NUMBER: "), F),
         value, sizeof(value));
     snprintf(line, sizeof(line), tr("CUSTOMER ORDER NUMBER: %s"), value);
-    c.draw_text(line, tx, 140, 2, D::MIDDLE_LEFT, C_BLACK);
+    c.draw_text(line, tx, 144, F, D::MIDDLE_LEFT, C_BLACK);
 
-    c.draw_text(tr("ORDER DETAILS"), rx, 175, 2, D::MIDDLE_CENTER, C_BLACK);
+    c.draw_text(tr("ORDER DETAILS"), rx, 174, F, D::MIDDLE_CENTER, C_BLACK);
     c.hline(290, 185, 90, C_BLACK);
 
-    const int pill_y = 205;
-    c.fill_round_rect(205, pill_y - 12, 110, 24, 12, C_GREEN);
+    const int pill_y = 203;
+    c.fill_round_rect(203, pill_y - 13, 114, 26, 13, C_GREEN);
     snprintf(line, sizeof(line), tr("%d PIECES"), it.quantity);
-    c.draw_text(line, 260, pill_y, 2, D::MIDDLE_CENTER, C_BLACK);
+    c.draw_text(line, 260, pill_y, F, D::MIDDLE_CENTER, C_BLACK);
 
-    c.fill_round_rect(325, pill_y - 12, 110, 24, 12, C_CORAL);
+    c.fill_round_rect(323, pill_y - 13, 114, 26, 13, C_CORAL);
     mmdd(it.due, date, sizeof(date));
     snprintf(line, sizeof(line), tr("DUE: %s"), date);
-    c.draw_text(line, 380, pill_y, 2, D::MIDDLE_CENTER, C_BLACK);
+    c.draw_text(line, 380, pill_y, F, D::MIDDLE_CENTER, C_BLACK);
 
     if (it.linked >= it.boxes) {   // status and "all boxes linked" instead of a box that doesn't exist
         snprintf(line, sizeof(line), "%s%s%s", it.status, it.status[0] ? "  " : "", tr("ALL BOXES LINKED"));
-        c.draw_text(line, rx, 229, 1, D::MIDDLE_CENTER, C_CORAL);
+        fit(line, F, 270, value, sizeof(value));
+        c.draw_text(value, rx, 228, F, D::MIDDLE_CENTER, C_CORAL);
     } else if (it.boxes > 1) {
         snprintf(line, sizeof(line), tr("BOX %d OF %d"), it.linked + 1, it.boxes);
-        c.draw_text(line, rx, 229, 1, D::MIDDLE_CENTER, C_BLACK);
+        c.draw_text(line, rx, 228, F, D::MIDDLE_CENTER, C_BLACK);
     }
 
-    c.draw_text(tr("PROCESS"), rx, 245, 2, D::MIDDLE_CENTER, C_BLACK);
-    c.hline(300, 255, 70, C_BLACK);
-    draw_pie(c, rx, 285, 26, it.steps);
+    c.draw_text(tr("PROCESS"), rx, 250, F, D::MIDDLE_CENTER, C_BLACK);
+    c.hline(300, 261, 70, C_BLACK);
+    draw_pie(c, rx, 289, 25, it.steps);
 }
 
 
