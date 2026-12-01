@@ -397,6 +397,27 @@ namespace {
         gfx.draw_string(shown, cx, top + 115, F);
     }
 
+    // The order's drawing fitted and centred in the pane (never enlarged), or the placeholder without one
+    void draw_drawing_pane(G &gfx, const scan_preview_t &o, const drawing_t *d, int x, int y, int w, int h)
+    {
+        if (!d || !d->valid || strcmp(d->uid, o.uid) != 0) {
+            draw_drawing_placeholder(gfx, o, x, y, w, h);
+            return;
+        }
+        int dw = d->w, dh = d->h;
+        if (dw > w || dh > h) {
+            if (d->w * h > d->h * w) {   // width is the tighter side
+                dw = w;
+                dh = std::max(1, d->h * w / d->w);
+            } else {
+                dh = h;
+                dw = std::max(1, d->w * h / d->h);
+            }
+        }
+        gfx.canvas().draw_bitmap_1bpp(x + (w - dw) / 2, y + (h - dh) / 2, dw, dh,
+                                      d->bits, d->w, d->h, d->stride(), C_BLACK, C_WHITE);
+    }
+
 
     // Speech bubble on the idle screen: press the green button, then tap a card
     void draw_scan_hint(G &gfx)
@@ -480,9 +501,9 @@ void SCANNER_GUI::draw_normal_modal(G &gfx, const scan_preview_t &ord)
     fit(text, F, lw - 12, value, sizeof(value));
     gfx.draw_string(value, mx + 8, my + 14, F);
 
-    // Drawing area (placeholder until per-order drawings come from the server)
+    // Drawing area: the order's drawing, or the placeholder
     const int sy = my + mh - 50;   // bottom strips: quantity, then material
-    draw_drawing_placeholder(gfx, ord, mx + 2, my + 27, lw, sy - (my + 27));
+    draw_drawing_pane(gfx, ord, drawing_, mx + 2, my + 27, lw, sy - (my + 27));
 
     // Bottom Strips (no tolerance on the server: the quantity goes in ord.tol's place)
     gfx.fill_rect(mx + 2, sy, lw, 48, strip);
@@ -645,8 +666,8 @@ void SCANNER_GUI::draw_enhanced_modal(G &gfx, const scan_preview_t &ord)
     gfx.draw_fast_vline(midX, my + 32, mh - 32, C_BLACK);
     gfx.draw_fast_vline(midX+1, my + 32, mh - 32, C_BLACK);
 
-    // Large drawing area (placeholder; the "図面全体" tag returns with real drawings)
-    draw_drawing_placeholder(gfx, ord, mx + 2, my + 32, midX - mx - 2, mh - 34);
+    // Large drawing area: the order's drawing at full size, or the placeholder
+    draw_drawing_pane(gfx, ord, drawing_, mx + 2, my + 32, midX - mx - 2, mh - 34);
 
     // Right Info Column: five specs, 18 px label over 18 px value
     const int px = midX + 6;
@@ -734,14 +755,24 @@ void SCANNER_GUI::show_blank()
 }
 
 
-void SCANNER_GUI::show_order(const scan_preview_t &order)
+void SCANNER_GUI::show_order(const scan_preview_t &order, const drawing_t *drawing)
 {
     banner_ = false;
     enhanced_ = false;
     order_ = order;
+    drawing_ = drawing;
     has_order_ = true;
     update_clock();
     redraw(0, CANVAS::HEIGHT);
+}
+
+
+void SCANNER_GUI::show_drawing(const drawing_t *drawing)
+{
+    drawing_ = drawing;
+    if (has_order_ && !banner_) {
+        redraw(HEADER_H, CANVAS::HEIGHT);   // the modal only; the header is unchanged
+    }
 }
 
 

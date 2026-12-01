@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
 
 // What the server decided about one scan (see Web_Application/docs/scanner-api.md)
 enum class scan_state_t {
@@ -52,6 +53,28 @@ struct scan_preview_t {
     char event_type[16];      // event a scan would record
 };
 
+// Order drawing from GET /api/drawing-preview/: 1 bit per pixel, 1 = black, rows MSB-first
+struct drawing_t {
+    static constexpr int MAX_W = 312;   // the enhanced view's drawing pane
+    static constexpr int MAX_H = 228;
+    static constexpr int MAX_STRIDE = (MAX_W + 7) / 8;
+
+    bool valid;         // bits hold a drawing for `uid`
+    char uid[24];       // tag the drawing belongs to
+    uint32_t version;   // server's version token, sent back so an unchanged drawing isn't downloaded again
+    int w, h;           // actual size (fits inside MAX_W x MAX_H)
+    uint8_t bits[MAX_STRIDE * MAX_H];   // rows of (w + 7) / 8 bytes
+
+    int stride() const { return (w + 7) / 8; }
+};
+
+enum class drawing_state_t {
+    NEW,            // 200: d now holds the drawing
+    UNCHANGED,      // 304: d already held it
+    NONE,           // 404: the item has no drawing file (or the server has no endpoint)
+    FAILED,         // anything else: d is left invalid
+};
+
 class SERVER_CLIENT
 {
 public:
@@ -61,7 +84,13 @@ public:
     // Asks what a scan of this tag would record, without saving anything.
     scan_preview_t preview(const char *uid);
 
+    // Downloads the order drawing for this tag into d (skipped by the server when d already holds it)
+    drawing_state_t fetch_drawing(const char *uid, drawing_t &d);
+
 private:
     // Sends one request; fills `reply` with the reply body (NUL-terminated). Returns HTTP status, or -1.
     int request(bool post, const char *path, const char *body, char *reply, size_t reply_size);
+
+    // GET with a binary reply: fills buf, sets len (-1 if it didn't fit). Returns HTTP status, or -1.
+    int get_binary(const char *path, uint8_t *buf, size_t size, int &len);
 };

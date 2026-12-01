@@ -34,6 +34,7 @@ namespace {
     // what the modal shows; only the scanner task touches these
     scan_preview_t order = {};
     std::atomic<bool> modal_open{false};   // isModalOpen: YES / NO / E only work while it is (the panel task reads it too)
+    drawing_t drawing = {};                // last downloaded drawing (9 KB, static so not on the task stack)
 
 
     void send(cmd_type_t type, const char *uid = nullptr)
@@ -68,7 +69,12 @@ namespace {
             modal_open = true;
             ESP_LOGI(TAG, "RFID Tapped. Showing Order: %s (step %d/%d, %s %s)", p.item, p.step, p.steps, p.process, p.event_type);
             if (gui) {
-                gui->show_order(order);
+                gui->show_order(order, &drawing);   // text first; a cached drawing of this tag shows at once
+                // then the drawing; any failure leaves the placeholder
+                const drawing_state_t d = server.fetch_drawing(uid, drawing);
+                if (d != drawing_state_t::UNCHANGED && modal_open) {
+                    gui->show_drawing(&drawing);
+                }
             }
             return;
         }

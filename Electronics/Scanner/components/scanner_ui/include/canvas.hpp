@@ -56,6 +56,9 @@ public:
     static int text_width(const char *s, int font);
     void draw_text(const char *s, int x, int y, int font, datum_t datum, uint16_t fg);
 
+    // 1-bit bitmap (1 = fg, rows MSB-first) of sw x sh scaled to dw x dh; shrinking keeps any black pixel so thin lines survive
+    void draw_bitmap_1bpp(int x, int y, int dw, int dh, const uint8_t *bits, int sw, int sh, int stride, uint16_t fg, uint16_t bg);
+
     // true if rows y..y+h-1 touch the band being drawn (lets callers skip work)
     bool in_band(int y, int h) const { return y < band_y_ + band_h_ && y + h > band_y_; }
 

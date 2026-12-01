@@ -12,6 +12,15 @@ menu "Factory Server"
         string "Path that previews a scan without saving it"
         default "/api/scan-preview/"
 
+    config FACTORY_SERVER_DRAWINGS
+        bool "Download order drawings (off: always the placeholder)"
+        default y
+
+    config FACTORY_SERVER_DRAWING_PATH
+        string "Path that serves an order's drawing as a 1-bit bitmap"
+        default "/api/drawing-preview/"
+        depends on FACTORY_SERVER_DRAWINGS
+
     config FACTORY_API_KEY
         string "API key sent in the X-API-Key header"
         default ""

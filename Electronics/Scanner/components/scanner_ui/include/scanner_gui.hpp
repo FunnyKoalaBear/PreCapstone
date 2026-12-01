@@ -19,7 +19,9 @@ public:
     bool init();
 
     void show_blank();                              // header on the grey workspace (currentOrderIndex = -1)
-    void show_order(const scan_preview_t &order);   // normal modal, like triggerRfidScan()
+    // normal modal, like triggerRfidScan(); drawing may be nullptr (placeholder), and must outlive the modal
+    void show_order(const scan_preview_t &order, const drawing_t *drawing = nullptr);
+    void show_drawing(const drawing_t *drawing);    // drawing arrived after the modal: redraw it in place
     void toggle_enhanced();                         // like handleEnhanceButton()
 
     // banner for `ms`, then the blank screen; keep_order leaves the modal under it, as YES / NO do
@@ -40,6 +42,7 @@ private:
     CANVAS canvas_;
 
     scan_preview_t order_ = {};
+    const drawing_t *drawing_ = nullptr;   // shown only if it belongs to order_'s tag
     bool has_order_ = false;    // currentOrderIndex >= 0
     bool enhanced_ = false;     // isEnhanced
 
