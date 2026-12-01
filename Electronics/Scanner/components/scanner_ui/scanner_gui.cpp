@@ -404,6 +404,32 @@ namespace {
         if(scale > 1.0) gfx.draw_string("120.00 +/-0.02", cx, cy - 80*scale, 2);
         else gfx.draw_string("120.00 +/-0.02", cx, cy - 80*scale, 1);
     }
+
+
+    // Speech bubble on the idle screen: press the green button, then tap a card
+    void draw_scan_hint(G &gfx)
+    {
+        constexpr int bx = 60, by = 120, bw = 360, bh = 110;   // bubble
+        constexpr int tail_x = 240, tail_y = 252;              // tip of the tail under it
+
+        // black outline (bubble + tail), then the light inside over it
+        gfx.fill_round_rect(bx, by, bw, bh, 12, C_BLACK);
+        gfx.fill_triangle(tail_x - 18, by + bh - 2, tail_x + 18, by + bh - 2, tail_x, tail_y, C_BLACK);
+        gfx.fill_round_rect(bx + 2, by + 2, bw - 4, bh - 4, 10, C_PANEL_BG);
+        gfx.fill_triangle(tail_x - 15, by + bh - 4, tail_x + 15, by + bh - 4, tail_x, tail_y - 4, C_PANEL_BG);
+
+        // the green button, drawn as an icon
+        gfx.fill_circle(bx + 40, by + bh / 2, 24, C_BLACK);
+        gfx.fill_circle(bx + 40, by + bh / 2, 21, C_GREEN);
+
+        const int tx = bx + 76;
+        gfx.set_text_datum(G::TL_DATUM);
+        gfx.set_text_color(C_TEXT, C_PANEL_BG);
+        gfx.draw_string("緑のボタンを押して", tx, by + 14, 4);
+        gfx.draw_string("スキャン開始", tx, by + 44, 4);
+        gfx.set_text_color(G::color565(64,64,64), C_PANEL_BG);
+        gfx.draw_string("その後カードをかざしてください", tx, by + 80, 2);
+    }
 }
 
 
@@ -662,6 +688,8 @@ void SCANNER_GUI::render_scene(G &gfx)
         } else {
             draw_normal_modal(gfx, order_);
         }
+    } else if (!banner_) {
+        draw_scan_hint(gfx);   // idle: tell the worker how to start a scan
     }
 
     if (banner_) {
