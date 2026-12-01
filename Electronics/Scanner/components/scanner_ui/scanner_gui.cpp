@@ -364,45 +364,37 @@ namespace {
     }
 
 
-    // ---------------------------------------------------------------- schematic (hardcoded, as in the sketch)
+    // ---------------------------------------------------------------- drawing pane placeholder
 
-    // pane_h > 0 centres the drawing (with its dimension label) in a pane that tall; the sketch's 1.4x view ran off the screen
-    void draw_flanged_bearing_schematic(G &gfx, int ox, int oy, float scale, int pane_h = 0)
+    // No per-order drawing yet: a document icon, "check the printed drawing" and the drawing number (pane must be white)
+    void draw_drawing_placeholder(G &gfx, const scan_preview_t &o, int x, int y, int w, int h)
     {
-        int w = 226 * scale;
-        int h = 244 * scale;
+        constexpr int F = G::UI_FONT;
+        const uint16_t grey = G::color565(150, 150, 150);
+        const int cx = x + w / 2;
+        const int top = y + (h - 126) / 2;   // icon 50, gap 10, three 22 px lines
+        char value[64], shown[64];
 
-        // Draw base shape (simplified)
-        int cx = ox + w/2;
-        int cy = pane_h > 0 ? oy + pane_h / 2 + static_cast<int>(10 * scale) : oy + h/2;
-
-        gfx.draw_rect(cx - 50*scale, cy - 60*scale, 100*scale, 120*scale, C_BLACK);
-        gfx.fill_rect(cx - 50*scale + 1, cy - 60*scale + 1, 100*scale - 2, 120*scale - 2, C_WHITE);
-
-        gfx.fill_rect(cx - 30*scale, cy - 60*scale, 60*scale, 30*scale, C_WHITE);
-        gfx.draw_fast_hline(cx - 30*scale, cy - 30*scale, 60*scale, C_BLACK);
-        gfx.draw_fast_vline(cx - 30*scale, cy - 60*scale, 30*scale, C_BLACK);
-        gfx.draw_fast_vline(cx + 30*scale, cy - 60*scale, 30*scale, C_BLACK);
-
-        gfx.fill_rect(cx - 30*scale, cy + 30*scale, 60*scale, 30*scale, C_WHITE);
-        gfx.draw_fast_hline(cx - 30*scale, cy + 30*scale, 60*scale, C_BLACK);
-        gfx.draw_fast_vline(cx - 30*scale, cy + 30*scale, 30*scale, C_BLACK);
-        gfx.draw_fast_vline(cx + 30*scale, cy + 30*scale, 30*scale, C_BLACK);
-
-        // Center bore line
-        for (int i = cx - 70*scale; i < cx + 70*scale; i+=10) {
-            gfx.draw_fast_hline(i, cy, 6*scale, C_BLACK);
+        // document icon with a folded corner
+        const int ix = cx - 19;
+        gfx.draw_fast_vline(ix, top, 50, grey);
+        gfx.draw_fast_hline(ix, top + 49, 38, grey);
+        gfx.draw_fast_vline(ix + 37, top + 10, 40, grey);
+        gfx.draw_fast_hline(ix, top, 28, grey);
+        gfx.draw_line(ix + 27, top, ix + 37, top + 10, grey);
+        for (int i = 0; i < 3; i++) {
+            gfx.draw_fast_hline(ix + 8, top + 20 + i * 8, 22, grey);
         }
 
-        // Dimensions (Mockup)
-        gfx.draw_line(cx - 50*scale, cy - 70*scale, cx + 50*scale, cy - 70*scale, C_BLACK);
-        gfx.fill_triangle(cx - 50*scale, cy - 70*scale, cx - 45*scale, cy - 72*scale, cx - 45*scale, cy - 68*scale, C_BLACK);
-        gfx.fill_triangle(cx + 50*scale, cy - 70*scale, cx + 45*scale, cy - 72*scale, cx + 45*scale, cy - 68*scale, C_BLACK);
-
-        gfx.set_text_color(C_BLACK, C_WHITE);
         gfx.set_text_datum(G::MC_DATUM);
-        if(scale > 1.0) gfx.draw_string("120.00 +/-0.02", cx, cy - 80*scale, 2);
-        else gfx.draw_string("120.00 +/-0.02", cx, cy - 80*scale, 1);
+        gfx.set_text_color(G::color565(64, 64, 64), C_WHITE);
+        gfx.draw_string("図面プレビューなし", cx, top + 71, F);
+        gfx.draw_string("印刷図面で確認", cx, top + 93, F);
+
+        dwg_text(o, value, sizeof(value));
+        fit(value, F, w - 12, shown, sizeof(shown));
+        gfx.set_text_color(C_CORAL, C_WHITE);
+        gfx.draw_string(shown, cx, top + 115, F);
     }
 
 
@@ -488,9 +480,9 @@ void SCANNER_GUI::draw_normal_modal(G &gfx, const scan_preview_t &ord)
     fit(text, F, lw - 12, value, sizeof(value));
     gfx.draw_string(value, mx + 8, my + 14, F);
 
-    // Schematic, a little smaller to fit the narrower pane
+    // Drawing area (placeholder until per-order drawings come from the server)
     const int sy = my + mh - 50;   // bottom strips: quantity, then material
-    draw_flanged_bearing_schematic(gfx, mx + 5, my + 27, 0.85, sy - (my + 27));
+    draw_drawing_placeholder(gfx, ord, mx + 2, my + 27, lw, sy - (my + 27));
 
     // Bottom Strips (no tolerance on the server: the quantity goes in ord.tol's place)
     gfx.fill_rect(mx + 2, sy, lw, 48, strip);
@@ -653,13 +645,8 @@ void SCANNER_GUI::draw_enhanced_modal(G &gfx, const scan_preview_t &ord)
     gfx.draw_fast_vline(midX, my + 32, mh - 32, C_BLACK);
     gfx.draw_fast_vline(midX+1, my + 32, mh - 32, C_BLACK);
 
-    // Large Schematic, with the view's name in its top-left corner
-    draw_flanged_bearing_schematic(gfx, mx + 2, my + 32, 1.4, mh - 34);
-    const int tag_w = G::text_width("図面全体", F) + 16;
-    gfx.fill_round_rect(mx + 8, my + 38, tag_w, 22, 4, dark);
-    gfx.set_text_color(C_HEADER, dark);
-    gfx.set_text_datum(G::MC_DATUM);
-    gfx.draw_string("図面全体", mx + 8 + tag_w / 2, my + 49, F);
+    // Large drawing area (placeholder; the "図面全体" tag returns with real drawings)
+    draw_drawing_placeholder(gfx, ord, mx + 2, my + 32, midX - mx - 2, mh - 34);
 
     // Right Info Column: five specs, 18 px label over 18 px value
     const int px = midX + 6;
