@@ -119,3 +119,31 @@ class DrawingPreviewApiTests(TestCase):
 
     def test_only_get(self):
         self.assertEqual(self.client.post('/api/drawing-preview/?tag_uid=AB12', **self.key).status_code, 405)
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class ItemDrawingBitmapApiTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.device = ScannerDevice.objects.create(name='Setter')
+        order = Order.objects.create(customer=Customer.objects.create(name='C'), due_date=date(2026, 12, 1))
+        self.item = OrderItem.objects.create(order=order, part_name='Shaft', quantity=1)  # no tag: the setter still needs it
+        self.key = {'HTTP_X_API_KEY': self.device.api_key}
+
+    def get(self, pk=None, query='w=166&h=236', **headers):
+        return self.client.get(f'/api/items/{pk or self.item.pk}/drawing-bitmap/?{query}', **(headers or self.key))
+
+    def test_key_size_item_and_file_are_checked(self):
+        self.assertEqual(self.get(HTTP_X_API_KEY='nope').status_code, 401)
+        self.assertEqual(self.get(query='w=0').json()['error'], 'invalid')
+        self.assertEqual(self.get(pk=99999).json()['error'], 'no_item')
+        self.assertEqual(self.get().json()['error'], 'no_drawing')
+
+    def test_untagged_item_gets_its_drawing_and_304(self):
+        self.item.drawing_file.save('a.pdf', SimpleUploadedFile('a.pdf', pdf_with_a_thick_line()))
+        r = self.get()
+        self.assertEqual(r.status_code, 200)
+        w, h, version, rows = decode(r.content)
+        self.assertEqual((w, h), (166, 83))  # 400x200 page fitted into 166x236
+        self.assertEqual(rows[41][83], 1)
+        self.assertEqual(self.get(query=f'w=166&h=236&have={version:08x}').status_code, 304)

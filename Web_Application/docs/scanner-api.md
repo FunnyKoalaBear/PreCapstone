@@ -286,6 +286,10 @@ The item's drawing as raw pixels for the setter's screen (`orders/drawing_screen
 
 `last_seen` is updated on 200, 404 and 422. Rendering happens on every request (a PDF takes well under a second).
 
+## 4. `GET /api/items/<id>/drawing-bitmap/?w=166&h=236&have=1a2b3c4d`
+
+The same small black-and-white bitmap as the scanner's `drawing-preview` (format and replies there), but found by item id, because the setter shows items that have no tag yet. Default size 166 x 236, the setter's details pane. Extra reply: `404 no_item`. Checked against `tracking/api.py` (`item_drawing_bitmap`).
+
 Linux example:
 
 ```bash

@@ -284,12 +284,35 @@ def drawing_preview(request):
     _touch(device, now)
     if assignment is None:
         return _error(404, 'unassigned_tag')
-    item = assignment.item
+    return _bitmap_reply(request, assignment.item, width, height)
+
+
+@require_GET
+def item_drawing_bitmap(request, pk):
+    """The item's drawing as the same 1-bit bitmap, by item id: the setter's details pane (the item may have no tag yet)."""
+    device = _device(request)
+    if device is None:
+        return _error(401, 'bad_key')
+    try:
+        width, height = int(request.GET.get('w', 166)), int(request.GET.get('h', 236))
+        if not (1 <= width <= MAX_SIDE and 1 <= height <= MAX_SIDE):
+            raise ValueError(f'1 <= w, h <= {MAX_SIDE}')
+    except ValueError as e:
+        return _error(400, 'invalid', f'{type(e).__name__}: {e}')
+    _touch(device, timezone.now())
+    item = OrderItem.objects.filter(pk=pk).first()
+    if item is None:
+        return _error(404, 'no_item')
+    return _bitmap_reply(request, item, width, height)
+
+
+def _bitmap_reply(request, item, width, height):
+    """404 / 304 / 422 or the bitmap; rendered bitmaps are cached per version so a PDF renders once."""
     if not item.drawing_file:
         return _error(404, 'no_drawing')
     version = drawing_version(item, width, height)
     if request.GET.get('have', '').strip().lower() == f'{version:08x}':
-        return HttpResponse(status=304)  # the scanner already shows this drawing
+        return HttpResponse(status=304)  # the device already shows this drawing
     key = f'drawing-bitmap:{version}'
     data = cache.get(key)
     if data is None:
@@ -297,7 +320,7 @@ def drawing_preview(request):
             data = drawing_bitmap(item, width, height, version)
         except DrawingUnreadable as e:
             return _error(422, 'unreadable', str(e))
-        cache.set(key, data, DRAWING_CACHE_SECONDS)  # a PDF renders once, not on every scan
+        cache.set(key, data, DRAWING_CACHE_SECONDS)
     response = HttpResponse(data, content_type='application/octet-stream')
     response['Content-Length'] = str(len(data))
     return response
