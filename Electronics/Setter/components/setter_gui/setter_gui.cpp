@@ -138,8 +138,8 @@ namespace {
     // Copies text, cut to max_w pixels with ".." if it is too wide (never splits a UTF-8 character)
     void fit(const char *s, int font, int max_w, char *out, size_t size)
     {
-        strlcpy(out, s, size);
-        if (CANVAS::text_width(out, font) <= max_w) {
+        // the shortcut only if the whole text fit the buffer; a cut copy may end in half a character ("?")
+        if (strlcpy(out, s, size) < size && CANVAS::text_width(out, font) <= max_w) {
             return;
         }
         const int dots = CANVAS::text_width("..", font);
@@ -573,7 +573,8 @@ void SETTER_GUI::draw_sideways(CANVAS &c, int ox, int oy)
         c.fill_round_rect(x, y, card_w, card_h, 13, sel ? C_CORAL : C_BLACK);
         c.fill_round_rect(x + 4, y + 4, card_w - 8, card_h - 8, 9, C_CARD_BG);
         c.fill_round_rect(x + 7, y + 7, card_w - 14, 25, 8, sel ? C_CORAL : C_HEADER_L);
-        c.draw_text(it.code, x + card_w / 2, y + 19, 2, D::MIDDLE_CENTER, sel ? C_WHITE : C_BLACK);
+        // 18 px UI font, a little bigger than font 2; 1 px lower so it sits centred in the strip
+        c.draw_text(it.code, x + card_w / 2, y + 20, CANVAS::UI_FONT, D::MIDDLE_CENTER, sel ? C_WHITE : C_BLACK);
 
         draw_image(c, it, x + card_w / 2 - 35, y + 91 - 35, 70, 70, 0);
 
@@ -617,7 +618,7 @@ void SETTER_GUI::draw_table(CANVAS &c, int ox, int oy)
             c.draw_rect(col_x[col], y, col_x[col + 1] - col_x[col], 28, C_BG);
         }
 
-        char part[24], start[8], due[8], box[28];
+        char part[48], start[8], due[8], box[28];
         fit(it.part, 1, col_x[2] - col_x[1] - 6, part, sizeof(part));
         mmdd(it.ordered, start, sizeof(start));
         mmdd(it.due, due, sizeof(due));
@@ -625,7 +626,7 @@ void SETTER_GUI::draw_table(CANVAS &c, int ox, int oy)
         const bool full = it.linked >= it.boxes;
         snprintf(box, sizeof(box), "%d/%d", full ? it.linked : it.linked + 1, it.boxes);
 
-        c.draw_text(it.code, (col_x[0] + col_x[1]) / 2, y + 14, 1, D::MIDDLE_CENTER, C_WHITE);
+        c.draw_text(it.code, (col_x[0] + col_x[1]) / 2, y + 14, 2, D::MIDDLE_CENTER, C_WHITE);   // 16 px tall, like the dates
         c.draw_text(part, (col_x[1] + col_x[2]) / 2, y + 14, 1, D::MIDDLE_CENTER, C_WHITE);
         c.draw_text(start, (col_x[2] + col_x[3]) / 2, y + 14, 2, D::MIDDLE_CENTER, C_WHITE);
         c.draw_text(due, (col_x[3] + col_x[4]) / 2, y + 14, 2, D::MIDDLE_CENTER, C_WHITE);
