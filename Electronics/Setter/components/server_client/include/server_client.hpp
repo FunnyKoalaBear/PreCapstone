@@ -60,6 +60,21 @@ enum class drawing_state_t {
     FAILED,       // no WiFi, timeout, 5xx, picture cut short, or the screen failed
 };
 
+// Small drawing for the details pane from GET /api/items/<id>/drawing-bitmap/: 1 bit per pixel, 1 = black, rows MSB-first
+struct drawing_bitmap_t {
+    static constexpr int MAX_W = 166;   // the details pane, inside its frame
+    static constexpr int MAX_H = 236;
+    static constexpr int MAX_STRIDE = (MAX_W + 7) / 8;
+
+    bool valid;         // bits hold the drawing of item_id
+    int item_id;
+    uint32_t version;   // sent back as &have= so an unchanged drawing isn't downloaded again
+    int w, h;           // actual size (fits inside MAX_W x MAX_H)
+    uint8_t bits[MAX_STRIDE * MAX_H];   // rows of (w + 7) / 8 bytes
+
+    int stride() const { return (w + 7) / 8; }
+};
+
 class SERVER_CLIENT
 {
 public:
@@ -76,6 +91,9 @@ public:
 
     // Streams the item's drawing, sized sink.width x sink.height by the server, into the sink band by band.
     drawing_state_t fetch_drawing(int item_id, const picture_sink_t &sink);
+
+    // Downloads the item's small 1-bit drawing into d (a 304 keeps what d holds). SHOWN = d is valid.
+    drawing_state_t fetch_drawing_bitmap(int item_id, drawing_bitmap_t &d);
 
     // Language of the server's text replies (refusal reasons): English by default
     static void set_language(bool japanese);

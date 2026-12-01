@@ -60,4 +60,7 @@ public:
 
     // how loading the drawing went (a note in the picture area when it couldn't be shown)
     virtual void show_picture_state(const setter_item_t &item, drawing_state_t state) {}
+
+    // the details pane's small drawing was (re)loaded: d must outlive the UI; drawn only for the item it belongs to
+    virtual void show_details_drawing(const drawing_bitmap_t *d) {}
 };

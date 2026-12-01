@@ -20,6 +20,10 @@ menu "Factory Server"
         string "Path of an item's drawing as screen pixels (%d = item id)"
         default "/api/items/%d/drawing-pixels/"
 
+    config FACTORY_SERVER_BITMAP_PATH
+        string "Path of an item's small 1-bit drawing for the details pane (%d = item id)"
+        default "/api/items/%d/drawing-bitmap/"
+
     config FACTORY_API_KEY
         string "API key sent in the X-API-Key header"
         default ""

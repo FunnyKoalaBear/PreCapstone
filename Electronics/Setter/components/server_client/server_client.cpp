@@ -19,6 +19,71 @@ namespace {
     // a 10-item page is about 3 KB (Japanese text arrives as \uXXXX); on the heap so it never overflows a task stack
     constexpr size_t LIST_REPLY_SIZE = 8192;
 
+    // Drawing bitmap reply: 12-byte header ("DW", format 1, encoding, u16 w, u16 h, u32 version), then the pixels
+    constexpr int BITMAP_HEADER = 12;
+    constexpr int BITMAP_MAX_REPLY = BITMAP_HEADER + drawing_bitmap_t::MAX_STRIDE * drawing_bitmap_t::MAX_H;
+    enum { ENC_RAW = 0, ENC_RLE = 1 };
+
+    uint16_t le16(const uint8_t *p) { return p[0] | (p[1] << 8); }
+    uint32_t le32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
+
+    // RLE: per row, run lengths alternating white, black, white.. (first may be 0); a 255 byte adds 255 and continues
+    bool decode_rle(const uint8_t *p, const uint8_t *end, drawing_bitmap_t &d)
+    {
+        const int stride = d.stride();
+        memset(d.bits, 0, stride * d.h);
+        for (int y = 0; y < d.h; y++) {
+            uint8_t *row = d.bits + y * stride;
+            bool black = false;
+            for (int x = 0; x < d.w;) {
+                int run = 0;
+                uint8_t b;
+                do {
+                    if (p >= end) {
+                        return false;
+                    }
+                    b = *p++;
+                    run += b;
+                } while (b == 255);
+                if (x + run > d.w) {
+                    return false;
+                }
+                if (black) {
+                    for (int i = x; i < x + run; i++) {
+                        row[i >> 3] |= 0x80 >> (i & 7);
+                    }
+                }
+                x += run;
+                black = !black;
+            }
+        }
+        return true;
+    }
+
+    // Checks the header and unpacks the pixels into d
+    bool decode_bitmap(const uint8_t *data, int len, drawing_bitmap_t &d)
+    {
+        if (len < BITMAP_HEADER || data[0] != 'D' || data[1] != 'W' || data[2] != 1) {
+            return false;
+        }
+        d.w = le16(data + 4);
+        d.h = le16(data + 6);
+        d.version = le32(data + 8);
+        if (d.w < 1 || d.h < 1 || d.w > drawing_bitmap_t::MAX_W || d.h > drawing_bitmap_t::MAX_H) {
+            return false;
+        }
+        const uint8_t *p = data + BITMAP_HEADER, *end = data + len;
+        if (data[3] == ENC_RLE) {
+            return decode_rle(p, end, d);
+        }
+        const int size = d.stride() * d.h;
+        if (data[3] != ENC_RAW || end - p < size) {
+            return false;
+        }
+        memcpy(d.bits, p, size);
+        return true;
+    }
+
     int json_int(const cJSON *obj, const char *key)
     {
         const cJSON *v = cJSON_GetObjectItem(obj, key);
@@ -195,6 +260,58 @@ drawing_state_t SERVER_CLIENT::fetch_drawing(int item_id, const picture_sink_t &
         default: break;
     }
 
+    finish(client);
+    return state;
+}
+
+
+// GET /api/items/<id>/drawing-bitmap/?w=..&h=..[&have=version]: about 1-3 KB instead of the 276 KB drawing screen
+drawing_state_t SERVER_CLIENT::fetch_drawing_bitmap(int item_id, drawing_bitmap_t &d)
+{
+    const bool have = d.valid && d.item_id == item_id;
+    char path[128];
+    int n = snprintf(path, sizeof(path), CONFIG_FACTORY_SERVER_BITMAP_PATH "?w=%d&h=%d",
+                     item_id, drawing_bitmap_t::MAX_W, drawing_bitmap_t::MAX_H);
+    if (have && n > 0 && n < (int)sizeof(path)) {
+        snprintf(path + n, sizeof(path) - n, "&have=%08lx", (unsigned long)d.version);
+    }
+
+    int status = -1;
+    esp_http_client_handle_t client = open(false, path, nullptr, &status);
+    drawing_state_t state = drawing_state_t::FAILED;
+
+    if (status == 304 && have) {
+        state = drawing_state_t::SHOWN;   // d already holds it
+    } else if (status == 200) {
+        const int64_t length = esp_http_client_get_content_length(client);
+        uint8_t *buf = (length > 0 && length <= BITMAP_MAX_REPLY) ? static_cast<uint8_t *>(malloc(length)) : nullptr;
+        int got = 0;
+        while (buf && got < length) {
+            const int r = esp_http_client_read(client, reinterpret_cast<char *>(buf) + got, length - got);
+            if (r <= 0) {
+                break;
+            }
+            got += r;
+        }
+        if (buf && got == length && decode_bitmap(buf, got, d)) {
+            d.valid = true;
+            d.item_id = item_id;
+            state = drawing_state_t::SHOWN;
+        } else {
+            ESP_LOGW(TAG, "drawing bitmap not usable (%lld bytes, got %d)", (long long)length, got);
+        }
+        free(buf);
+    } else if (status == 404) {
+        state = drawing_state_t::NO_DRAWING;
+    } else if (status == 422) {
+        state = drawing_state_t::UNREADABLE;
+    } else if (status == 401) {
+        state = drawing_state_t::BAD_KEY;
+    }
+
+    if (state != drawing_state_t::SHOWN) {
+        d.valid = false;
+    }
     finish(client);
     return state;
 }

@@ -115,12 +115,25 @@ namespace {
     }
 
 
-    // show_list(), plus the picture when the drawing screen is open
+    // Details pane picture: text first, then the small 1-bit drawing (a 304 when it's the same item again)
+    void show_details_drawing(SERVER_CLIENT &server)
+    {
+        static drawing_bitmap_t bitmap = {};   // 5 KB, static so it is never on the task stack
+        const setter_item_t &item = items[selected];
+        const drawing_state_t state = server.fetch_drawing_bitmap(item.id, bitmap);
+        ESP_LOGI(TAG, "details drawing of %s: state %d", item.code, static_cast<int>(state));
+        ui->show_details_drawing(&bitmap);
+    }
+
+
+    // show_list(), plus the picture when the drawing or details screen is open
     void show_screen(SERVER_CLIENT &server)
     {
         show_list();
         if (modal == setter_modal_t::DRAWING && count > 0) {
             show_drawing(server);
+        } else if (modal == setter_modal_t::DETAILS && count > 0) {
+            show_details_drawing(server);
         }
     }
 

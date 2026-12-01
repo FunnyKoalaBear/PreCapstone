@@ -71,7 +71,6 @@ namespace {
         {"PROCESS", "工程"},
         {"3 LINK   4 BACK", "3 紐付け   4 戻る"},
         {"DRAWING", "図面"},
-        {"PRESS 6 TO VIEW", "6 を押すと表示"},
         {"DRAWING  %s", "図面  %s"},
         {"3 LINK  6 DETAILS  4 BACK", "3 紐付け  6 詳細  4 戻る"},
         {"LOADING DRAWING...", "図面を読み込み中..."},
@@ -378,9 +377,10 @@ namespace {
 
     // ---------------------------------------------------------------- picture placeholders
 
-    // The sketch's drawImageCrop() as a framed placeholder (the real drawing is on the drawing screen)
-    // crop 0 = small square (shows the item number), 1 = details pane
-    void draw_image(CANVAS &g, const setter_item_t &it, int x, int y, int w, int h, int crop)
+    // The sketch's drawImageCrop(): crop 0 = small square (shows the item number),
+    // 1 = details pane: the item's 1-bit drawing when `d` holds it, else a framed placeholder
+    void draw_image(CANVAS &g, const setter_item_t &it, int x, int y, int w, int h, int crop,
+                    const drawing_bitmap_t *d = nullptr)
     {
         if (!g.in_band(y, h)) {
             return;
@@ -393,11 +393,25 @@ namespace {
             g.draw_rect(x + 2, y + 2, w - 4, h - 4, C_CORAL);
             int font = (CANVAS::text_width(num, 4) <= w - 8) ? 4 : 2;
             g.draw_text(num, x + w / 2, y + h / 2, font, D::MIDDLE_CENTER, C_BLACK);
+        } else if (crop == 1 && d && d->valid && d->item_id == it.id) {
+            // fit inside the frame (never enlarged), centred
+            const int iw = w - 4, ih = h - 4;
+            int dw = d->w, dh = d->h;
+            if (dw > iw || dh > ih) {
+                if (d->w * ih > d->h * iw) {
+                    dw = iw;
+                    dh = std::max(1, d->h * iw / d->w);
+                } else {
+                    dh = ih;
+                    dw = std::max(1, d->w * ih / d->h);
+                }
+            }
+            g.draw_bitmap_1bpp(x + 2 + (iw - dw) / 2, y + 2 + (ih - dh) / 2, dw, dh,
+                               d->bits, d->w, d->h, d->stride(), C_BLACK, C_WHITE);
         } else if (crop == 1) {
             g.draw_rect(x + 2, y + h / 4, w - 4, h / 2, C_GREEN);
-            g.draw_text(tr("DRAWING"), x + w / 2, y + h / 2 - 30, 2, D::MIDDLE_CENTER, C_BLACK);
-            g.draw_text(num, x + w / 2, y + h / 2, 4, D::MIDDLE_CENTER, C_BLACK);
-            g.draw_text(tr("PRESS 6 TO VIEW"), x + w / 2, y + h / 2 + 34, 1, D::MIDDLE_CENTER, C_GEAR_MID);
+            g.draw_text(tr("DRAWING"), x + w / 2, y + h / 2 - 15, 2, D::MIDDLE_CENTER, C_BLACK);
+            g.draw_text(num, x + w / 2, y + h / 2 + 15, 4, D::MIDDLE_CENTER, C_BLACK);
         }
     }
 
@@ -681,7 +695,7 @@ void SETTER_GUI::draw_details(CANVAS &c, const setter_item_t &it)
     c.vline(190, 50, 266, C_BLACK);
     c.vline(191, 50, 266, C_BLACK);
 
-    draw_image(c, it, 10, 60, 170, 240, 1);
+    draw_image(c, it, 10, 60, 170, 240, 1, details_drawing_);
     c.draw_text(tr("3 LINK   4 BACK"), 95, 309, 1, D::MIDDLE_CENTER, C_GEAR_MID);
 
     const int rx = 335, tx = 198;
@@ -954,6 +968,15 @@ void SETTER_GUI::show_picture_state(const setter_item_t &item, drawing_state_t s
         default:                          picture_note_ = "COULD NOT LOAD THE DRAWING"; break;
     }
     redraw(PIC_Y, CANVAS::HEIGHT);
+}
+
+
+void SETTER_GUI::show_details_drawing(const drawing_bitmap_t *d)
+{
+    details_drawing_ = d;
+    if (screen_ == screen_t::LIST && list_.count > 0 && list_.modal == setter_modal_t::DETAILS) {
+        redraw(60, 300);   // the details pane only
+    }
 }
 
 

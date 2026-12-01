@@ -188,6 +188,41 @@ void CANVAS::fill_rect(int x, int y, int w, int h, uint16_t c)
 }
 
 
+void CANVAS::draw_bitmap_1bpp(int x, int y, int dw, int dh, const uint8_t *bits, int sw, int sh, int stride, uint16_t fg, uint16_t bg)
+{
+    if (dw < 1 || dh < 1 || sw < 1 || sh < 1) {
+        return;
+    }
+    const uint16_t on = swap_bytes(fg), off = swap_bytes(bg);
+    const int top = std::max(y, band_y_);
+    const int bottom = std::min(y + dh, band_y_ + band_h_);
+
+    for (int row = top; row < bottom; row++) {
+        // source rows [sy0, sy1) and columns [sx0, sx1) that land on this pixel
+        const int dy = row - y;
+        const int sy0 = dy * sh / dh;
+        const int sy1 = std::max(sy0 + 1, (dy + 1) * sh / dh);
+        uint16_t *out = buf_ + (row - band_y_) * WIDTH;
+
+        for (int dx = std::max(0, -x); dx < dw && x + dx < WIDTH; dx++) {
+            const int sx0 = dx * sw / dw;
+            const int sx1 = std::max(sx0 + 1, (dx + 1) * sw / dw);
+            bool black = false;
+            for (int sy = sy0; sy < sy1 && !black; sy++) {
+                const uint8_t *src = bits + sy * stride;
+                for (int sx = sx0; sx < sx1; sx++) {
+                    if (src[sx >> 3] & (0x80 >> (sx & 7))) {
+                        black = true;
+                        break;
+                    }
+                }
+            }
+            out[x + dx] = black ? on : off;
+        }
+    }
+}
+
+
 void CANVAS::draw_rect(int x, int y, int w, int h, uint16_t c)
 {
     hline(x, y, w, c);
