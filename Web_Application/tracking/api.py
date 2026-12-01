@@ -5,7 +5,7 @@ from django.conf import settings
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
@@ -16,7 +16,7 @@ from orders.models import OrderItem, PrintJob, Process, RouteStep
 from orders.printing import queue_print
 
 from .models import Event, ScannerDevice, Tag, TagAssignment
-from .services import assign_tag, assignable_items, next_step, record_event, release_assignment, resolve_tag
+from .services import assign_tag, next_step, record_event, release_assignment, resolve_tag
 from .status import CANCELLED, CLOSED, SHIPPED, item_status, item_statuses
 
 ASSIGN_LIST_MAX = 50
@@ -91,10 +91,12 @@ def assignable_items_list(request):
             raise ValueError(f'sort must be one of: {", ".join(ASSIGN_SORTS)}')
     except ValueError as e:
         return _error(400, 'invalid', f'{type(e).__name__}: {e}')
-    # Only items still being worked on (not started or started): complete, shipped and cancelled items need no tag
-    candidates = list(assignable_items().order_by(*ASSIGN_SORTS[sort]))
+    # Every item still being worked on (complete, shipped and cancelled need no tag), so a tag can be checked or moved
+    linked = Count('tagassignment', filter=Q(tagassignment__end_at__isnull=True))
+    candidates = list(OrderItem.objects.annotate(linked=linked).select_related('order__customer').order_by(*ASSIGN_SORTS[sort]))
     statuses = item_statuses(candidates)
     open_items = [i for i in candidates if statuses[i.pk].code not in CLOSED]
+    open_items.sort(key=lambda i: i.linked >= i.box_count)  # untagged boxes first; stable, so the sort holds in each group
     page = open_items[offset:offset + limit]
     # Route step count per item in one query (the setter shows it on its details screen)
     steps = dict(RouteStep.objects.filter(item__in=page).values_list('item').annotate(n=Count('pk')))
@@ -103,6 +105,7 @@ def assignable_items_list(request):
         'due': i.order.due_date.isoformat(), 'linked': i.linked, 'boxes': i.box_count,
         'quantity': i.quantity, 'order_number': i.order.customer_order_number,
         'ordered': timezone.localdate(i.order.created_at).isoformat(), 'steps': steps.get(i.pk, 0),
+        'full': i.linked >= i.box_count, 'status': str(statuses[i.pk].label),
     } for i in page]
     _touch(device, timezone.now())
     return JsonResponse({'ok': True, 'total': len(open_items), 'offset': offset, 'items': items})

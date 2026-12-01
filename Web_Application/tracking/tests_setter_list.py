@@ -63,6 +63,16 @@ class SetterListFilterTests(TestCase):
         self.scan(item, E.STARTED)
         self.assertEqual(self.ids(), [item.pk])
 
+    def test_fully_tagged_open_items_are_listed_after_items_with_a_free_box(self):
+        full = self.make('Full')
+        a = assign_tag(full, 'F1')
+        record_event(self.device, 'F1', self.mill, E.STARTED, a.start_at + timedelta(microseconds=1))
+        free = self.make('Free')
+        rows = self.items().json()['items']
+        self.assertEqual([i['id'] for i in rows], [free.pk, full.pk])
+        self.assertEqual([(i['full'], i['linked'], i['boxes']) for i in rows], [(False, 0, 1), (True, 1, 1)])
+        self.assertTrue(all(i['status'] for i in rows))
+
     def test_pages_count_only_open_items(self):
         shown = []
         for n in range(5):
