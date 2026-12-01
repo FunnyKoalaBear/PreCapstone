@@ -77,20 +77,20 @@ namespace {
         char subtitle[64];
         switch (p.state) {
             case preview_state_t::FINISHED:
-                snprintf(subtitle, sizeof(subtitle), "ORDER %s: NOTHING LEFT TO LOG", p.item);
-                banner("ROUTE COMPLETE", subtitle, banner_t::BAD, ERROR_BANNER_MS, false);
+                snprintf(subtitle, sizeof(subtitle), "品目 %s: 残りの工程なし", p.item);
+                banner("全工程完了", subtitle, banner_t::BAD, ERROR_BANNER_MS, false);
                 break;
             case preview_state_t::UNASSIGNED:
-                banner("TAG NOT ASSIGNED", "LINK IT ON THE TAGS PAGE", banner_t::BAD, ERROR_BANNER_MS, false);
+                banner("タグ未登録", "タグ管理で紐付けてください", banner_t::BAD, ERROR_BANNER_MS, false);
                 break;
             case preview_state_t::BAD_KEY:
-                banner("DEVICE KEY ERROR", "CHECK THE API KEY IN MENUCONFIG", banner_t::BAD, ERROR_BANNER_MS, false);
+                banner("APIキーエラー", "menuconfigのAPIキーを確認", banner_t::BAD, ERROR_BANNER_MS, false);
                 break;
             case preview_state_t::INVALID:
-                banner("REQUEST ERROR", "SEE THE SERIAL MONITOR", banner_t::BAD, ERROR_BANNER_MS, false);
+                banner("リクエストエラー", "シリアルモニタを確認", banner_t::BAD, ERROR_BANNER_MS, false);
                 break;
             default:
-                banner("SERVER ERROR", "CHECK WIFI AND TRY AGAIN", banner_t::BAD, ERROR_BANNER_MS, false);
+                banner("サーバーエラー", "WiFiを確認して再試行", banner_t::BAD, ERROR_BANNER_MS, false);
                 break;
         }
     }
@@ -106,31 +106,31 @@ namespace {
 
         const scan_result_t r = server.send_scan(order.uid);
         char subtitle[64];
-        snprintf(subtitle, sizeof(subtitle), "ORDER %s NOT LOGGED", order.item);
+        snprintf(subtitle, sizeof(subtitle), "品目 %s は未記録", order.item);
 
         switch (r.state) {
             case scan_state_t::RECORDED:
                 ESP_LOGI(TAG, "YES pressed. Order Confirmed.");
-                snprintf(subtitle, sizeof(subtitle), "ORDER %s LOGGED", order.item);
-                banner("STATION CONFIRMED", subtitle, banner_t::GOOD, BANNER_MS, true);
+                snprintf(subtitle, sizeof(subtitle), "品目 %s を記録しました", order.item);
+                banner("記録完了", subtitle, banner_t::GOOD, BANNER_MS, true);
                 break;
             case scan_state_t::DUPLICATE:
-                banner("ALREADY SCANNED", subtitle, banner_t::BAD, ERROR_BANNER_MS, true);
+                banner("スキャン済み", subtitle, banner_t::BAD, ERROR_BANNER_MS, true);
                 break;
             case scan_state_t::FINISHED:
-                banner("ROUTE COMPLETE", subtitle, banner_t::BAD, ERROR_BANNER_MS, true);
+                banner("全工程完了", subtitle, banner_t::BAD, ERROR_BANNER_MS, true);
                 break;
             case scan_state_t::UNASSIGNED:
-                banner("TAG NOT ASSIGNED", subtitle, banner_t::BAD, ERROR_BANNER_MS, true);
+                banner("タグ未登録", subtitle, banner_t::BAD, ERROR_BANNER_MS, true);
                 break;
             case scan_state_t::BAD_KEY:
-                banner("DEVICE KEY ERROR", subtitle, banner_t::BAD, ERROR_BANNER_MS, true);
+                banner("APIキーエラー", subtitle, banner_t::BAD, ERROR_BANNER_MS, true);
                 break;
             case scan_state_t::INVALID:
-                banner("REQUEST ERROR", subtitle, banner_t::BAD, ERROR_BANNER_MS, true);
+                banner("リクエストエラー", subtitle, banner_t::BAD, ERROR_BANNER_MS, true);
                 break;
             default:
-                banner("SERVER ERROR", subtitle, banner_t::BAD, ERROR_BANNER_MS, true);
+                banner("サーバーエラー", subtitle, banner_t::BAD, ERROR_BANNER_MS, true);
                 break;
         }
     }
@@ -145,8 +145,8 @@ namespace {
         modal_open = false;
         ESP_LOGI(TAG, "NO pressed. Scan Rejected.");
         char subtitle[64];
-        snprintf(subtitle, sizeof(subtitle), "ORDER %s FLAGGED", order.item);
-        banner("SCAN REJECTED", subtitle, banner_t::BAD, BANNER_MS, true);
+        snprintf(subtitle, sizeof(subtitle), "品目 %s は未記録", order.item);
+        banner("スキャン取消", subtitle, banner_t::BAD, BANNER_MS, true);
     }
 
 
@@ -166,7 +166,7 @@ namespace {
                         break;
                     case cmd_type_t::NO_CARD:
                         if (!modal_open) {   // an open order stays up if a second read finds nothing
-                            banner("NO CARD READ", "PRESS THE BUTTON AND TRY AGAIN", banner_t::BAD, ERROR_BANNER_MS, false);
+                            banner("カードを読めません", "ボタンを押して再試行", banner_t::BAD, ERROR_BANNER_MS, false);
                         }
                         break;
                     case cmd_type_t::YES:

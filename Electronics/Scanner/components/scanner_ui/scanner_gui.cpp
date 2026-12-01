@@ -13,7 +13,7 @@ namespace {
     // --- Colors (scanner_ui.ino)
     constexpr uint16_t C_BG       = G::color565(77, 77, 77);      // #4D4D4D Workspace Grey
     constexpr uint16_t C_HEADER   = G::color565(26, 84, 197);    // #E5AB3A Mustard Header
-    constexpr uint16_t C_PANEL_BG = G::color565(247, 247, 247);   // #F7F7F7 Modal Right Pane
+    constexpr uint16_t C_PANEL_BG = G::color565(247, 247, 247);   // #F7F7F7 Modal Right Panej
     constexpr uint16_t C_WHITE    = 0xFFFF;                       // Blueprint Left Pane
     constexpr uint16_t C_BLACK    = 0x0000;
     constexpr uint16_t C_CORAL    = G::color565(240, 84, 79);     // #F0544F Order ID / Dates
@@ -125,11 +125,11 @@ namespace {
         }
     }
 
-    // ord.station: "STN-03: CUTTING", the sketch's format (the event goes on the label row)
+    // ord.station: "第3工程: 切断" (the event goes on the label row)
     void station_text(const scan_preview_t &o, int max_w, char *out, size_t size)
     {
-        char prefix[16], process[64];
-        snprintf(prefix, sizeof(prefix), "STN-%02d", o.step);
+        char prefix[24], process[64];
+        snprintf(prefix, sizeof(prefix), "第%d工程", o.step);
         if (!o.process[0]) {
             strlcpy(out, prefix, size);
             return;
@@ -139,10 +139,20 @@ namespace {
         snprintf(out, size, "%s%s", prefix, process);
     }
 
-    // "SENT_OUT" -> "SENT OUT": what a YES records at that station
+    // "SENT_OUT" -> "外注出し" (the dashboard's words): what a YES records at that station
     void event_text(const scan_preview_t &o, char *out, size_t size)
     {
-        strlcpy(out, o.event_type, size);
+        static const char *const NAMES[][2] = {
+            {"ARRIVED", "入荷"}, {"STARTED", "開始"}, {"FINISHED", "完了"},
+            {"SENT_OUT", "外注出し"}, {"RETURNED", "外注戻り"}, {"CORRECTION", "訂正"},
+        };
+        for (const auto &n : NAMES) {
+            if (strcmp(o.event_type, n[0]) == 0) {
+                strlcpy(out, n[1], size);
+                return;
+            }
+        }
+        strlcpy(out, o.event_type, size);   // unknown type: the code, underscores as spaces
         for (char *p = out; *p; p++) {
             if (*p == '_') {
                 *p = ' ';
@@ -444,11 +454,11 @@ void SCANNER_GUI::draw_normal_modal(G &gfx, const scan_preview_t &ord)
     gfx.set_text_color(G::color565(38,38,38));
     gfx.set_text_datum(G::ML_DATUM);
     dwg_text(ord, value, sizeof(value));
-    snprintf(text, sizeof(text), "DWG: %s", value);
-    fit(text, 1, midX - 8 - G::text_width("SCALE 1:1  MM", 1) - 12 - (mx + 8), value, sizeof(value));
+    snprintf(text, sizeof(text), "図番: %s", value);
+    fit(text, 1, midX - 8 - G::text_width("尺度 1:1 mm", 1) - 12 - (mx + 8), value, sizeof(value));
     gfx.draw_string(value, mx + 8, my + 12, 1);
     gfx.set_text_datum(G::MR_DATUM);
-    gfx.draw_string("SCALE 1:1  MM", midX - 8, my + 12, 1);
+    gfx.draw_string("尺度 1:1 mm", midX - 8, my + 12, 1);
 
     // Schematic
     draw_flanged_bearing_schematic(gfx, mx + 2, my + 22, 1.0);
@@ -457,10 +467,10 @@ void SCANNER_GUI::draw_normal_modal(G &gfx, const scan_preview_t &ord)
     gfx.fill_rect(mx + 2, my + mh - 22, midX - mx - 2, 20, G::color565(245, 245, 245));
     gfx.draw_fast_hline(mx + 2, my + mh - 22, midX - mx - 2, C_GREY);
     gfx.set_text_datum(G::ML_DATUM);
-    snprintf(text, sizeof(text), "QTY: %d PCS", ord.quantity);
+    snprintf(text, sizeof(text), "数量: %d個", ord.quantity);
     const int tol_w = gfx.draw_string(text, mx + 8, my + mh - 12, 1);
     gfx.set_text_datum(G::MR_DATUM);
-    snprintf(text, sizeof(text), "MAT: %s", or_dash(ord.material));
+    snprintf(text, sizeof(text), "材質: %s", or_dash(ord.material));
     fit(text, 1, midX - 8 - (mx + 8 + tol_w + 12), value, sizeof(value));
     gfx.draw_string(value, midX - 8, my + mh - 12, 1);
 
@@ -478,7 +488,7 @@ void SCANNER_GUI::draw_normal_modal(G &gfx, const scan_preview_t &ord)
     // Row 1: Order ID & Line Pos
     gfx.set_text_color(C_TEXT, C_PANEL_BG);
     gfx.set_text_datum(G::TL_DATUM);
-    gfx.draw_string("ORDER:", px, py, 2);
+    gfx.draw_string("品目:", px, py, 2);
 
     // item code in Poppins, 26 px tall like "#2103", smaller only if it would run into the pill
     int ph = 26;
@@ -489,7 +499,7 @@ void SCANNER_GUI::draw_normal_modal(G &gfx, const scan_preview_t &ord)
     draw_poppins_text(&gfx, ord.item, px, py + 20, ph, stroke(ph), C_CORAL, C_PANEL_BG);
 
     gfx.set_text_datum(G::TR_DATUM);
-    gfx.draw_string("LINE POS", mx + mw - 10, py, 1);
+    gfx.draw_string("進捗", mx + mw - 10, py, 1);
     gfx.fill_round_rect(pill_x, py + 15, pill_w, 20, 4, C_BLACK);
     gfx.set_text_color(C_HEADER, C_BLACK);
     gfx.set_text_datum(G::MC_DATUM);
@@ -513,7 +523,7 @@ void SCANNER_GUI::draw_normal_modal(G &gfx, const scan_preview_t &ord)
     gfx.draw_round_rect(px, py, mw/2 - 20, 36, 4, C_GREY);
     gfx.set_text_color(G::color565(115,115,115), C_WHITE);
     gfx.set_text_datum(G::TL_DATUM);
-    gfx.draw_string("PART NAME", px + 6, py + 6, 1);
+    gfx.draw_string("品名", px + 6, py + 6, 1);
     gfx.set_text_color(C_TEXT, C_WHITE);
     fit(or_dash(ord.part), 2, mw/2 - 20 - 12, value, sizeof(value));
     gfx.draw_string(value, px + 6, py + 20, 2);
@@ -523,12 +533,12 @@ void SCANNER_GUI::draw_normal_modal(G &gfx, const scan_preview_t &ord)
     gfx.fill_round_rect(px, py, mw/2 - 20, 36, 4, G::color565(247, 235, 206)); // Light mustard
     gfx.draw_round_rect(px, py, mw/2 - 20, 36, 4, C_HEADER);
     gfx.set_text_color(G::color565(64,64,64), G::color565(247, 235, 206));
-    gfx.draw_string("CONFIRM SCANNER STATION", px + 6, py + 6, 1);
+    gfx.draw_string("記録する工程", px + 6, py + 6, 1);
     event_text(ord, value, sizeof(value));
     gfx.set_text_color(C_TEXT, G::color565(247, 235, 206));
-    if (value[0]) {   // not in the sketch: STARTED / FINISHED etc., right of the label
+    if (value[0]) {   // 開始 / 完了 etc., ending left of the green dot (16 px Japanese would cover it)
         gfx.set_text_datum(G::TR_DATUM);
-        gfx.draw_string(value, px + mw/2 - 20 - 6, py + 6, 1);
+        gfx.draw_string(value, px + mw/2 - 35 - 4 - 4, py + 6, 1);
         gfx.set_text_datum(G::TL_DATUM);
     }
     station_text(ord, (mw/2 - 35 - 4 - 4) - 6, value, sizeof(value));
@@ -541,7 +551,7 @@ void SCANNER_GUI::draw_normal_modal(G &gfx, const scan_preview_t &ord)
     gfx.draw_round_rect(px, py, mw/2 - 20, 36, 4, C_GREY);
 
     gfx.set_text_color(C_TEXT, C_WHITE);
-    gfx.draw_string("START DATE:", px + 6, py + 6, 1);
+    gfx.draw_string("受注日:", px + 6, py + 6, 1);
     gfx.set_text_color(C_CORAL, C_WHITE);
     mmdd(ord.ordered, value, sizeof(value));
     gfx.draw_string(value, px + 6, py + 20, 2);
@@ -549,26 +559,27 @@ void SCANNER_GUI::draw_normal_modal(G &gfx, const scan_preview_t &ord)
     gfx.draw_fast_vline(px + mw/4 - 10, py + 4, 28, C_GREY);
 
     gfx.set_text_color(C_TEXT, C_WHITE);
-    gfx.draw_string("END DATE:", px + mw/4 - 2, py + 6, 1);
+    gfx.draw_string("納期:", px + mw/4 - 2, py + 6, 1);
     gfx.set_text_color(C_CORAL, C_WHITE);
     mmdd(ord.due, value, sizeof(value));
     gfx.draw_string(value, px + mw/4 - 2, py + 20, 2);
 
     // Row 5: Cust / Order no. (no engineer on the server: the customer's order number takes its place)
-    py += 42;
+    // values 16 px below the labels: Japanese glyphs are 16 px tall even on font 1
+    py += 40;
     gfx.set_text_color(G::color565(115,115,115), C_PANEL_BG);
-    gfx.draw_string("CUSTOMER:", px, py, 1);
+    gfx.draw_string("得意先:", px, py, 1);
     gfx.set_text_color(C_TEXT, C_PANEL_BG);
     fit(or_dash(ord.customer), 1, mw/4 - 10 - 6, value, sizeof(value));
-    gfx.draw_string(value, px, py + 10, 1);
+    gfx.draw_string(value, px, py + 16, 1);
 
-    gfx.draw_fast_vline(px + mw/4 - 10, py, 20, C_GREY);
+    gfx.draw_fast_vline(px + mw/4 - 10, py, 26, C_GREY);
 
     gfx.set_text_color(G::color565(115,115,115), C_PANEL_BG);
-    gfx.draw_string("ORDER NO:", px + mw/4 - 2, py, 1);
+    gfx.draw_string("注文番号:", px + mw/4 - 2, py, 1);
     gfx.set_text_color(C_TEXT, C_PANEL_BG);
     fit(or_dash(ord.order_number), 1, (mx + mw - 8) - (px + mw/4 - 2), value, sizeof(value));
-    gfx.draw_string(value, px + mw/4 - 2, py + 10, 1);
+    gfx.draw_string(value, px + mw/4 - 2, py + 16, 1);
 }
 
 
@@ -587,7 +598,7 @@ void SCANNER_GUI::draw_enhanced_modal(G &gfx, const scan_preview_t &ord)
     const int id_w = gfx.draw_string(ord.item, mx + 10, my + 16, 2);
 
     char stn[24];
-    snprintf(stn, sizeof(stn), "POS: %d/%d * STN-%02d", ord.step, ord.steps, ord.step);
+    snprintf(stn, sizeof(stn), "進捗 %d/%d", ord.step, ord.steps);
     const int part_x = std::max(mx + 65, mx + 10 + id_w + 8);   // the sketch's x + 65 fits "#2103", not "2611-001-01"
     snprintf(text, sizeof(text), "| %s", or_dash(ord.part));
     fit(text, 2, (mx + mw - 10 - G::text_width(stn, 1) - 10) - part_x, value, sizeof(value));
@@ -619,24 +630,24 @@ void SCANNER_GUI::draw_enhanced_modal(G &gfx, const scan_preview_t &ord)
         gfx.set_text_datum(G::TL_DATUM);
         gfx.draw_string(label, px, yPos, 1);
         gfx.set_text_color(isRed ? C_CORAL : C_TEXT, G::color565(245, 245, 245));
-        gfx.draw_string(shown, px, yPos + 12, 1);
-        gfx.draw_fast_hline(px, yPos + 26, rightColW - 16, C_GREY);
-        yPos += 32;
+        gfx.draw_string(shown, px, yPos + 16, 1);   // 16 px below: the Japanese label is 16 px tall
+        gfx.draw_fast_hline(px, yPos + 31, rightColW - 16, C_GREY);
+        yPos += 36;
     };
 
     char dwg[48], qty[24];
     dwg_text(ord, dwg, sizeof(dwg));
-    snprintf(qty, sizeof(qty), "%d PCS", ord.quantity);
-    drawSpec(py, "DRAWING NO.", dwg);
-    drawSpec(py, "MATERIAL SPEC", ord.material);
-    drawSpec(py, "QUANTITY", qty, true);           // TOLERANCE in the sketch
-    drawSpec(py, "CUSTOMER", ord.customer);
-    drawSpec(py, "ORDER NO.", ord.order_number);   // LEAD ENGINEER in the sketch
+    snprintf(qty, sizeof(qty), "%d個", ord.quantity);
+    drawSpec(py, "図面番号", dwg);
+    drawSpec(py, "材質", ord.material);
+    drawSpec(py, "数量", qty, true);                  // TOLERANCE in the sketch
+    drawSpec(py, "得意先", ord.customer);
+    drawSpec(py, "客先注文番号", ord.order_number);   // LEAD ENGINEER in the sketch
 
     gfx.fill_round_rect(px, my + mh - 26, rightColW - 16, 20, 4, G::color565(20,20,20));
     gfx.set_text_color(C_HEADER, G::color565(20,20,20));
     gfx.set_text_datum(G::MC_DATUM);
-    gfx.draw_string("FULL BLUEPRINT", px + (rightColW - 16)/2, my + mh - 16, 1);
+    gfx.draw_string("図面全体", px + (rightColW - 16)/2, my + mh - 16, 1);
 }
 
 
