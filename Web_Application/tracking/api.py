@@ -2,6 +2,7 @@ import json
 from datetime import timedelta
 
 from django.conf import settings
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count
@@ -10,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
-from orders.drawing_screen import MAX_SIDE, DrawingUnreadable, drawing_rgb565
+from orders.drawing_screen import MAX_SIDE, DrawingUnreadable, drawing_bitmap, drawing_rgb565, drawing_version
 from orders.models import OrderItem, PrintJob, Process, RouteStep
 from orders.printing import queue_print
 
@@ -255,3 +256,45 @@ def scan_preview(request):
         body.update(step=steps.index(box.current_step) + 1, event_type=event_type,
                     process_id=process.pk, process_name=process.name)
     return JsonResponse(body)
+
+
+DRAWING_CACHE_SECONDS = 24 * 3600
+
+
+@require_GET
+def drawing_preview(request):
+    """The drawing of the item a tag is on, as a small 1-bit run-length bitmap for the scanner screen."""
+    device = _device(request)
+    if device is None:
+        return _error(401, 'bad_key')
+    uid = request.GET.get('tag_uid', '').strip()
+    try:
+        width, height = int(request.GET.get('w', 312)), int(request.GET.get('h', 228))
+        if not (1 <= width <= MAX_SIDE and 1 <= height <= MAX_SIDE):
+            raise ValueError(f'1 <= w, h <= {MAX_SIDE}')
+        if not uid:
+            raise ValueError('tag_uid is missing or empty')
+    except ValueError as e:
+        return _error(400, 'invalid', f'{type(e).__name__}: {e}')
+    now = timezone.now()
+    assignment = resolve_tag(uid, now)
+    _touch(device, now)
+    if assignment is None:
+        return _error(404, 'unassigned_tag')
+    item = assignment.item
+    if not item.drawing_file:
+        return _error(404, 'no_drawing')
+    version = drawing_version(item, width, height)
+    if request.GET.get('have', '').strip().lower() == f'{version:08x}':
+        return HttpResponse(status=304)  # the scanner already shows this drawing
+    key = f'drawing-bitmap:{version}'
+    data = cache.get(key)
+    if data is None:
+        try:
+            data = drawing_bitmap(item, width, height, version)
+        except DrawingUnreadable as e:
+            return _error(422, 'unreadable', str(e))
+        cache.set(key, data, DRAWING_CACHE_SECONDS)  # a PDF renders once, not on every scan
+    response = HttpResponse(data, content_type='application/octet-stream')
+    response['Content-Length'] = str(len(data))
+    return response

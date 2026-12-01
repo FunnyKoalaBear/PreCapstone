@@ -190,6 +190,39 @@ Same item fields, `"state": "finished"`, `step` = `steps`, and no `event_type`, 
 - Another scanner may record between the preview and the scan. The scan reply is what counts: show its `state`.
 - A YES within `SCAN_REPEAT_SECONDS` of the tag's last event gets `duplicate` (nothing saved).
 
+## `GET /api/drawing-preview/?tag_uid=04A1B2C3&w=312&h=228&have=1a2b3c4d`
+
+Checked against `tracking/api.py` (`drawing_preview`) and `orders/drawing_screen.py` (`drawing_bitmap`). The drawing of the item the tag is on, as a small black-and-white picture for the scanner's drawing pane. Same key and `401 bad_key`. Saves nothing. The scanner asks for it right after the preview, so the order text is already on screen while it downloads.
+
+- `w`, `h`: the pane size, 1-800 each (default 312 x 228). The drawing is scaled to fit inside (aspect kept, not padded), so the picture may be smaller than `w` x `h`.
+- `have` (optional): the `version` of the picture the scanner already holds, 8 hex digits. If it still matches, the reply is `304` with no body.
+- PDF first page or PNG/JPG, rendered like the setter's `drawing-pixels`; any grey darker than 192 becomes black.
+
+Body (`application/octet-stream`, `Content-Length` set), little-endian:
+
+| Bytes | Field |
+|---|---|
+| 0-1 | `DW` |
+| 2 | format, `1` |
+| 3 | encoding: `0` raw, `1` run-length |
+| 4-5 | width (u16) |
+| 6-7 | height (u16) |
+| 8-11 | version (u32), changes when the file, size or format changes |
+| 12- | pixels, 1 = black |
+
+- **Run-length (usual, about 1-3 KB):** each row is a list of run lengths, alternating white, black, white... It always starts with white (0 if the row starts black). A byte of 255 means "add 255 and read the next byte", so 300 is `255 45` and 255 is `255 0`. A row ends when its runs add up to the width.
+- **Raw (only when run-length would be bigger, e.g. a noisy scan):** rows of `ceil(width / 8)` bytes, leftmost pixel in the highest bit. At most 8.9 KB for 312 x 228.
+
+| Reply | Meaning | Scanner shows |
+|---|---|---|
+| 200 | The picture | The drawing |
+| 304 | `have` is still current | The drawing it already has |
+| 404 `unassigned_tag` / `no_drawing` | Tag not linked, or the item has no drawing file | Placeholder |
+| 422 `unreadable` | File broken or `pypdfium2` missing | Placeholder |
+| 400 `invalid`, 401 `bad_key` | Bad request or key | Placeholder |
+
+`last_seen` is updated on everything after the key and parameter checks. A rendered picture is cached for a day per version, so a PDF is rendered once, not on every scan.
+
 # Tag setter API (link a tag to an item)
 
 Checked against `tracking/api.py` (`assignable_items_list`, `assign`, `item_drawing_pixels`). Same `X-API-Key` header and same `401 bad_key` as the scan API. A setter is an ordinary scanner device (Tags -> Devices); any active key works on all of these endpoints.
