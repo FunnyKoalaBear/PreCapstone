@@ -8,10 +8,11 @@ idf_component_register(
     INCLUDE_DIRS
         "include"
 
-    # Japanese bitmap fonts, the same files as the Setter's (made by Electronics/Setter/tools/make_jp_font.py)
+    # Japanese bitmap fonts, the same files as the Setter's (make_jp_font.py); ui18 = order-screen font (tools/make_ui_font.py)
     EMBED_FILES
         "fonts/jp16.bin"
         "fonts/jp24.bin"
+        "fonts/ui18.bin"
 
     REQUIRES
         scanner_display

@@ -67,6 +67,7 @@ namespace {
         {"%d PIECES", "%d 個"},
         {"DUE: %s", "納期: %s"},
         {"BOX %d OF %d", "箱 %d / %d"},
+        {"ALL BOXES LINKED", "全箱登録済み"},
         {"PROCESS", "工程"},
         {"3 LINK   4 BACK", "3 紐付け   4 戻る"},
         {"DRAWING", "図面"},
@@ -620,13 +621,15 @@ void SETTER_GUI::draw_table(CANVAS &c, int ox, int oy)
         fit(it.part, 1, col_x[2] - col_x[1] - 6, part, sizeof(part));
         mmdd(it.ordered, start, sizeof(start));
         mmdd(it.due, due, sizeof(due));
-        snprintf(box, sizeof(box), "%d/%d", it.linked + 1, it.boxes);
+        // next box to tag, or (all tagged) the linked count in green
+        const bool full = it.linked >= it.boxes;
+        snprintf(box, sizeof(box), "%d/%d", full ? it.linked : it.linked + 1, it.boxes);
 
         c.draw_text(it.code, (col_x[0] + col_x[1]) / 2, y + 14, 1, D::MIDDLE_CENTER, C_WHITE);
         c.draw_text(part, (col_x[1] + col_x[2]) / 2, y + 14, 1, D::MIDDLE_CENTER, C_WHITE);
         c.draw_text(start, (col_x[2] + col_x[3]) / 2, y + 14, 2, D::MIDDLE_CENTER, C_WHITE);
         c.draw_text(due, (col_x[3] + col_x[4]) / 2, y + 14, 2, D::MIDDLE_CENTER, C_WHITE);
-        c.draw_text(box, (col_x[4] + col_x[5]) / 2, y + 14, 2, D::MIDDLE_CENTER, C_WHITE);
+        c.draw_text(box, (col_x[4] + col_x[5]) / 2, y + 14, 2, D::MIDDLE_CENTER, full ? C_GREEN : C_WHITE);
     }
 }
 
@@ -706,7 +709,10 @@ void SETTER_GUI::draw_details(CANVAS &c, const setter_item_t &it)
     snprintf(line, sizeof(line), tr("DUE: %s"), date);
     c.draw_text(line, 380, pill_y, 2, D::MIDDLE_CENTER, C_BLACK);
 
-    if (it.boxes > 1) {
+    if (it.linked >= it.boxes) {   // status and "all boxes linked" instead of a box that doesn't exist
+        snprintf(line, sizeof(line), "%s%s%s", it.status, it.status[0] ? "  " : "", tr("ALL BOXES LINKED"));
+        c.draw_text(line, rx, 229, 1, D::MIDDLE_CENTER, C_CORAL);
+    } else if (it.boxes > 1) {
         snprintf(line, sizeof(line), tr("BOX %d OF %d"), it.linked + 1, it.boxes);
         c.draw_text(line, rx, 229, 1, D::MIDDLE_CENTER, C_BLACK);
     }
@@ -747,7 +753,9 @@ void SETTER_GUI::draw_card_wait(CANVAS &c)
     c.draw_text(item_.code, 240, 140, 4, D::MIDDLE_CENTER, C_BLACK);
     fit(item_.part, 2, 370, line, sizeof(line));
     c.draw_text(line, 240, 178, 2, D::MIDDLE_CENTER, C_GEAR_DARK);
-    if (item_.boxes > 1) {
+    if (item_.linked >= item_.boxes) {   // the server will refuse a new tag; say so before the tap
+        c.draw_text(tr("ALL BOXES LINKED"), 240, 206, 2, D::MIDDLE_CENTER, C_CORAL);
+    } else if (item_.boxes > 1) {
         snprintf(line, sizeof(line), tr("BOX %d OF %d"), item_.linked + 1, item_.boxes);
         c.draw_text(line, 240, 206, 2, D::MIDDLE_CENTER, C_BLACK);
     }

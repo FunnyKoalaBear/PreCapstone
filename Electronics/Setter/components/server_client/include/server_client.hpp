@@ -18,6 +18,7 @@ struct setter_item_t {
     int boxes;           // boxes expected
     int quantity;        // pieces
     int steps;           // route steps (processes)
+    char status[32];     // item status from the server, e.g. "加工中" (empty on an older server)
 };
 
 // What happened to POST /api/assign/

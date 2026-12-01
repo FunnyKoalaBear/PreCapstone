@@ -86,6 +86,57 @@ namespace {
         }
     };
 
+    // UI_FONT (tools/make_ui_font.py): one proportional font for Latin and Japanese, with an advance width per glyph
+    extern const uint8_t ui18_start[] asm("_binary_ui18_bin_start");
+
+    struct ui_font_t {
+        uint32_t count = 0;
+        int size = 0;
+        int row_bytes = 0;
+        const uint8_t *codes = nullptr;     // count x uint16, sorted
+        const uint8_t *widths = nullptr;    // count x uint8 advance
+        const uint8_t *bitmaps = nullptr;   // count x (size * row_bytes), most significant bit = left pixel
+        int fallback = -1;                  // index of '?'
+
+        explicit ui_font_t(const uint8_t *data)
+        {
+            uint32_t s = 0;
+            memcpy(&count, data, 4);
+            memcpy(&s, data + 4, 4);
+            size = static_cast<int>(s);
+            row_bytes = (size + 7) / 8;
+            codes = data + 8;
+            widths = codes + 2 * count;
+            bitmaps = widths + count;
+            fallback = find('?');
+        }
+
+        // Binary search for the code point; the '?' glyph if the font doesn't have it
+        int find(uint32_t cp) const
+        {
+            uint32_t lo = 0, hi = count;
+            while (lo < hi) {
+                const uint32_t mid = (lo + hi) / 2;
+                const uint32_t c = codes[2 * mid] | (codes[2 * mid + 1] << 8);
+                if (c == cp) {
+                    return static_cast<int>(mid);
+                }
+                if (c < cp) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            return fallback;
+        }
+    };
+
+    const ui_font_t &ui_font()
+    {
+        static const ui_font_t font(ui18_start);
+        return font;
+    }
+
     // Top of a Japanese glyph for text whose cell starts at y: centred on fonts 2 and 4; on the 8 px font 1
     // it hangs down from just above the line, so it doesn't run into a label above it
     int jp_top(int y, int font, int height, int size)
@@ -305,14 +356,22 @@ void TFT_GFX::fill_triangle(int x0, int y0, int x1, int y1, int x2, int y2, uint
 
 int TFT_GFX::font_height(int font)
 {
-    return font == 4 ? F4_HEIGHT : font == 2 ? F2_HEIGHT : 8;
+    return font == UI_FONT ? ui_font().size : font == 4 ? F4_HEIGHT : font == 2 ? F2_HEIGHT : 8;
 }
 
 
 int TFT_GFX::text_width(const char *s, int font)
 {
-    const jp_font_t &jp = jp_font(font);
     int w = 0;
+    if (font == UI_FONT) {
+        const ui_font_t &ui = ui_font();
+        for (const char *p = s; *p;) {
+            const int i = ui.find(next_char(p));
+            w += i >= 0 ? ui.widths[i] : 0;
+        }
+        return w;
+    }
+    const jp_font_t &jp = jp_font(font);
     for (const char *p = s; *p;) {
         const uint32_t cp = next_char(p);
         if (cp < 0x80) {
@@ -441,6 +500,10 @@ int TFT_GFX::draw_string(const char *s, int x, int y, int font)
         case MR_DATUM: x -= w; y -= h / 2; break;
         default: break;
     }
+    if (font == UI_FONT) {
+        draw_ui_string(s, x, y);
+        return w;
+    }
     const int jp_size = jp_font(font).size;
     const int top = std::min(y, jp_top(y, font, h, jp_size));
     if (!in_band(top, std::max(y + h, top + jp_size) - top)) {
@@ -456,4 +519,46 @@ int TFT_GFX::draw_string(const char *s, int x, int y, int font)
         }
     }
     return w;
+}
+
+
+// UI_FONT text with its cells' top-left at (x, y); every glyph is size rows tall, its advance wide
+int TFT_GFX::draw_ui_string(const char *s, int x, int y)
+{
+    const ui_font_t &ui = ui_font();
+    const int x0 = x;
+    if (!in_band(y, ui.size)) {
+        return text_width(s, UI_FONT);
+    }
+    for (const char *p = s; *p;) {
+        const int i = ui.find(next_char(p));
+        if (i < 0) {
+            continue;
+        }
+        const int adv = ui.widths[i];
+        if (bg_ != fg_) {
+            fill_rect(x, y, adv, ui.size, bg_);   // opaque text paints its whole cell
+        }
+        const uint8_t *bits = ui.bitmaps + i * ui.size * ui.row_bytes;
+        for (int row = 0; row < ui.size; row++) {
+            if (!in_band(y + row, 1)) {
+                continue;
+            }
+            const uint8_t *line = bits + row * ui.row_bytes;
+            for (int col = 0; col < ui.size;) {
+                if (!(line[col / 8] & (0x80 >> (col % 8)))) {
+                    col++;
+                    continue;
+                }
+                int end = col;
+                while (end < ui.size && (line[end / 8] & (0x80 >> (end % 8)))) {
+                    end++;
+                }
+                draw_fast_hline(x + col, y + row, end - col, fg_);
+                col = end;
+            }
+        }
+        x += adv;
+    }
+    return x - x0;
 }

@@ -35,6 +35,9 @@ public:
     uint16_t text_bg_color() const { return bg_; }
     datum_t text_datum() const { return datum_; }
 
+    // 18 px Noto Sans JP, Latin and Japanese (fonts/ui18.bin): the order screens' text, 15% bigger than font 2
+    static constexpr int UI_FONT = 5;
+
     // drawString at the datum; returns the width. Japanese (UTF-8) uses the embedded 16 / 24 px fonts.
     int draw_string(const char *s, int x, int y, int font);
 
@@ -51,6 +54,7 @@ public:
 
 private:
     int draw_jp_char(const uint8_t *bits, int x, int y, int font);
+    int draw_ui_string(const char *s, int x, int y);
     void draw_circle_helper(int x0, int y0, int rr, uint8_t corner, uint16_t color);
     void fill_circle_helper(int x0, int y0, int r, uint8_t corner, int delta, uint16_t color);
 

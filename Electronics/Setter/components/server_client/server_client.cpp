@@ -93,6 +93,7 @@ bool SERVER_CLIENT::fetch_items(int offset, int limit, const char *sort, setter_
                 item.boxes = json_int(row, "boxes");
                 item.quantity = json_int(row, "quantity");
                 item.steps = json_int(row, "steps");
+                json_str(row, "status", item.status, sizeof(item.status));
                 (*count)++;
             }
             ok = true;
