@@ -26,6 +26,10 @@ Board flash: 16MB physical chip, `CONFIG_ESPTOOLPY_FLASHSIZE` = 16MB. Partition 
 
 ## Features
 
+### Order drawing on the scan screen (1-bit RLE from the server)
+After the order text shows, `server_client::fetch_drawing` calls `GET /api/drawing-preview/?tag_uid=..&w=312&h=228` and decodes a 12-byte header + run-length 1-bit pixels (about 1-3 KB) into a static 9 KB `drawing_t`. `CANVAS::draw_bitmap_1bpp` draws it per band; shrinking for the normal view keeps any black pixel so thin lines survive. Same tag again sends `&have=<version>` and gets 304. Any failure (404, 422, timeout, old server) shows the "図面プレビューなし" placeholder; menuconfig "Download order drawings" turns it off. Server side and byte format: `Web_Application/docs/scanner-api.md` (branch `main`).
+Confirmed on the scanner (2026-12-01): the order's drawing shows after a scan.
+
 ### Setter: pick an item, tap a card, link it, sheet prints (branch `prototype`)
 Separate project `Electronics/Setter`. `setter_app` runs one task (10 KB stack) fed by a command queue: list (`GET /api/assignable-items/`, 8 per page) -> pick (row number or item code) -> wait 15 s for a card (`RFID::poll_uid`, short reads so cancel still works) -> `POST /api/assign/` -> result screen -> reload. Inputs only queue commands (`setter_pick`, `setter_next_page`, `setter_prev_page`, `setter_reload`, `setter_cancel`), so a UI callback never blocks on HTTP. Screens go through the `SETTER_UI` interface; `TEXT_UI` is the stand-in (serial + plain TFT text, Japanese shown as `?`). `keyboard` reads typed lines over the USB cable (UART0 driver + `uart_vfs_dev_use_driver`). `server_client` now reads reply bodies (open/write/fetch_headers/read, `perform()` can't return the body) and parses them with `espressif/cjson`; it sends `Cookie: django_language=en` so refusal reasons come back in English. Printing is server-side: Django queues a `PrintJob` with the link and `print_worker` sends it to CUPS (see `Web_Application/docs/printing.md`).
 Confirmed end to end (2026-11-10): list loads, paging and cancel work, a used tag is refused with its reason, a free tag links (200) and the item's sheet prints. Board was on COM8.
