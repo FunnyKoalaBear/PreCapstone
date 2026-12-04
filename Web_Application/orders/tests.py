@@ -2,6 +2,7 @@ import csv
 import importlib
 import io
 import tempfile
+from pathlib import Path
 from datetime import date, datetime, timedelta
 
 from django.apps import apps
@@ -11,7 +12,9 @@ from django.contrib.admin import site
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.test import override_settings
+from unittest import mock
 from pypdf import PdfReader
 from PIL import Image
 from reportlab.pdfgen import canvas
@@ -24,9 +27,10 @@ from tracking.models import ScannerDevice, Tag, TagAssignment
 from tracking.services import cancel_item, correct_event, record_event
 from tracking.status import item_status, step_due_back, timeline
 
-from . import export, importer
+from . import export, importer, printing
+from .pdf import item_pdf, order_pdf
 from .forms import OrderItemForm, OrderItemFormSet
-from .models import Customer, Order, OrderChange, OrderItem, Process, RouteStep, Vendor
+from .models import Customer, Order, OrderChange, OrderItem, PrintJob, Process, RouteStep, Vendor
 
 K = Process.Kind
 
@@ -746,7 +750,7 @@ class CsvExportTests(TestCase):
         self.assertRegex(r['Content-Disposition'], r'^attachment; filename="orders_\d{8}\.csv"$')
         rows = self.csv_rows(r)
         self.assertEqual(rows[0], ['customer', 'customer_order_number', 'due_date', 'part_name', 'quantity', 'material', 'notes', 'route',
-                                   'part_number', 'drawing_number', 'revision', 'job_number', 'item_code', 'status'])
+                                   'part_number', 'drawing_number', 'revision', 'job_number', 'item_code', 'status', 'completed_date'])
         self.assertEqual(len(rows), 3)
         shaft = dict(zip(rows[0], rows[1]))
         self.assertEqual((shaft['customer'], shaft['part_name'], shaft['quantity'], shaft['notes']), ('Acme', 'Shaft', '4', 'Rush'))
@@ -1131,10 +1135,10 @@ class OrderSheetAccessTests(TestCase):
         self.assertRedirects(self.client.get(url), f'/login/?next={url}', fetch_redirect_response=False)
         self.client.force_login(make_user('op', 'Operator'))
         self.assertEqual(self.client.get(url).status_code, 200)
-        self.assertContains(self.client.get(f'/orders/{order.job_number}/'), 'Print sheet')
+        self.assertContains(self.client.get(f'/orders/{order.job_number}/'), 'Preview all sheets')
 
 
-class OrderSheetTests(TestCase):
+class SheetBase(TestCase):
     def setUp(self):
         self.client.force_login(make_user('pl', 'Planner'))
         self.vendor = Vendor.objects.create(code='00131', name='Demo Plating', name_ja='デモメッキ', kind=Vendor.Kind.VENDOR)
@@ -1160,6 +1164,8 @@ class OrderSheetTests(TestCase):
         self.assertEqual((r.status_code, r['Content-Type']), (200, 'application/pdf'))
         return PdfReader(io.BytesIO(r.content))
 
+
+class OrderSheetTests(SheetBase):
     def test_operator_can_print_but_anonymous_cannot(self):
         self.client.force_login(make_user('op', 'Operator'))
         self.assertEqual(self.client.get(self.url).status_code, 200)
@@ -1204,6 +1210,267 @@ class OrderSheetTests(TestCase):
         reader = self.pdf()
         self.assertEqual(len(reader.pages), 2 + 1)
         self.assertIn('The drawing could not be read.', reader.pages[1].extract_text())
+
+
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+class ItemPdfTests(SheetBase):
+    def reader(self, item):
+        return PdfReader(io.BytesIO(item_pdf(item)))
+
+    def test_item_without_drawing_is_its_sheet_only(self):
+        r = self.reader(self.items[0])
+        self.assertEqual(len(r.pages), 1)
+        self.assertIn(self.items[0].item_code, r.pages[0].extract_text())
+
+    def test_pdf_drawing_lands_on_the_back(self):
+        self.attach(self.items[0], 'a.pdf', make_pdf(1))
+        r = self.reader(self.items[0])
+        self.assertEqual(len(r.pages), 2)
+        self.assertIn('DRAWING-PAGE-0', r.pages[1].extract_text())
+
+    def test_two_page_sheet_gets_a_blank_before_the_drawing(self):
+        self.attach(self.items[0], 'a.pdf', make_pdf(1))
+        with mock.patch('orders.pdf._sheet', return_value=make_pdf(2)):
+            r = self.reader(self.items[0])
+        self.assertEqual(len(r.pages), 4)
+        self.assertEqual(r.pages[2].extract_text().strip(), '')
+        self.assertIn('DRAWING-PAGE-0', r.pages[3].extract_text())
+
+    def test_page_count_is_even_with_a_drawing(self):
+        self.attach(self.items[0], 'a.pdf', make_pdf(2))
+        self.assertEqual(len(self.reader(self.items[0]).pages), 4)
+
+    def test_png_and_unreadable_drawings(self):
+        self.attach(self.items[0], 'b.png', make_png())
+        self.assertEqual(len(self.reader(self.items[0]).pages), 2)
+        self.attach(self.items[1], 'bad.pdf', b'not a pdf')
+        self.assertIn('The drawing could not be read.', self.reader(self.items[1]).pages[1].extract_text())
+
+    def test_order_pdf_is_the_sum_of_its_items(self):
+        self.attach(self.items[0], 'a.pdf', make_pdf(2))
+        total = len(self.reader(self.items[0]).pages) + len(self.reader(self.items[1]).pages)
+        self.assertEqual(len(PdfReader(io.BytesIO(order_pdf(self.order))).pages), total)
+
+
+class PrintItemTests(SheetBase):
+    def setUp(self):
+        super().setUp()
+        self.dir = Path(tempfile.mkdtemp()) / 'print'  # does not exist yet
+        self.item_ = self.items[0]
+
+    def run_print(self, item=None, name=None, **settings_kw):
+        kw = {'return_value': 'job-7'}
+        with override_settings(PRINT_DIR=self.dir, **settings_kw), mock.patch('orders.printing.print_pdf', **kw) as m:
+            return printing.print_item(item or self.item_, name), m
+
+    def pdf(self, name=None):
+        return PdfReader(self.dir / (name or f'{self.item_.item_code}.pdf'))
+
+    def placeholders(self):
+        folder = self.dir.parent / 'drawings'
+        folder.mkdir(exist_ok=True)
+        (folder / 'a.png').write_bytes(make_png())
+        return {'PRINT_PLACEHOLDER_DRAWING': True, 'PRINT_RANDOM_DRAWINGS_DIR': folder}
+
+    def test_one_pdf_one_print_call_and_one_job_id(self):
+        job, m = self.run_print()
+        path = self.dir / f'{self.item_.item_code}.pdf'
+        self.assertEqual(job, 'job-7')
+        self.assertEqual(m.call_args_list, [mock.call(str(path))])
+        self.assertTrue(path.read_bytes().startswith(b'%PDF'))
+        self.assertEqual([p.name for p in self.dir.iterdir()], [path.name])  # no _random.pdf, no temp file
+
+    def test_custom_name_and_overwrite(self):
+        _job, m = self.run_print(name='x_7.pdf')
+        self.assertEqual(m.call_args_list, [mock.call(str(self.dir / 'x_7.pdf'))])
+        (self.dir / 'x_7.pdf').write_bytes(b'old')
+        self.run_print(name='x_7.pdf')
+        self.assertTrue((self.dir / 'x_7.pdf').read_bytes().startswith(b'%PDF'))
+        self.assertEqual(len(list(self.dir.iterdir())), 1)
+
+    def test_printer_error_propagates(self):
+        with override_settings(PRINT_DIR=self.dir), mock.patch('orders.printing.print_pdf', side_effect=RuntimeError('paused')),                 self.assertRaisesMessage(RuntimeError, 'paused'):
+            printing.print_item(self.item_)
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_drawing_is_page_two(self):
+        self.attach(self.item_, 'a.pdf', make_pdf(1))
+        self.run_print()
+        r = self.pdf()
+        self.assertEqual(len(r.pages), 2)
+        self.assertIn('DRAWING-PAGE-0', r.pages[1].extract_text())
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_two_page_sheet_gives_sheet_blank_drawing(self):
+        self.attach(self.item_, 'a.pdf', make_pdf(1))
+        with mock.patch('orders.pdf._sheet', return_value=make_pdf(2)):
+            self.run_print()
+        r = self.pdf()
+        self.assertEqual(len(r.pages), 4)
+        self.assertEqual(r.pages[2].extract_text().strip(), '')
+        self.assertIn('DRAWING-PAGE-0', r.pages[3].extract_text())
+
+    def test_no_drawing_is_the_sheet_only_unless_the_placeholder_is_on(self):
+        self.run_print()
+        self.assertEqual(len(self.pdf().pages), 1)
+        self.run_print(**self.placeholders())
+        self.assertEqual(len(self.pdf().pages), 2)
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_real_drawing_never_gets_a_placeholder(self):
+        self.attach(self.item_, 'a.pdf', make_pdf(1))
+        with mock.patch('orders.printing._random_print_drawing') as rnd:
+            self.run_print(**self.placeholders())
+        rnd.assert_not_called()
+        self.assertEqual(len(self.pdf().pages), 2)
+        self.assertIn('DRAWING-PAGE-0', self.pdf().pages[1].extract_text())
+
+
+def cups(stdout='', returncode=0, stderr=''):
+    return mock.Mock(stdout=stdout, returncode=returncode, stderr=stderr)
+
+
+@override_settings(PRINT_DRY_RUN=False, PRINTER_NAME='Q')
+class PrintPdfTests(TestCase):
+    def setUp(self):
+        self.f = Path(tempfile.mkdtemp()) / 'x.pdf'
+        self.f.write_bytes(b'%PDF')
+
+    def run_cups(self, *results):
+        with mock.patch('orders.printing.subprocess.run', side_effect=list(results)) as m:
+            return printing.print_pdf(str(self.f)), m
+
+    def test_missing_file_and_dry_run(self):
+        with self.assertRaises(FileNotFoundError):
+            printing.print_pdf(str(self.f.with_name('none.pdf')))
+        with override_settings(PRINT_DRY_RUN=True), mock.patch('orders.printing.subprocess.run') as m:
+            self.assertEqual(printing.print_pdf(str(self.f)), 'dry-run')
+        m.assert_not_called()
+
+    def test_prints_and_returns_the_cups_job_id(self):
+        job, m = self.run_cups(cups('printer Q is idle.  enabled since today\n'), cups('request id is Q-12 (1 file(s))\n'))
+        self.assertEqual(job, 'Q-12')
+        self.assertEqual(m.call_args_list[1].args[0], ['lp', '-d', 'Q', '-o', 'sides=two-sided-long-edge', str(self.f)])
+        self.assertEqual(m.call_args.kwargs['env']['LC_ALL'], 'C')
+
+    def test_sides_setting_and_invalid_fallback(self):
+        ok = [cups('printer Q is idle.\n'), cups('request id is Q-1 (1 file(s))\n')]
+        with override_settings(PRINT_SIDES='one-sided'):
+            _job, m = self.run_cups(*ok)
+        self.assertIn('sides=one-sided', m.call_args_list[1].args[0])
+        with override_settings(PRINT_SIDES='bogus'), self.assertLogs('orders.printing', 'WARNING'):
+            _job, m = self.run_cups(*ok)
+        self.assertIn('sides=two-sided-long-edge', m.call_args_list[1].args[0])
+
+    def test_printer_problems_raise(self):
+        cases = [
+            ([cups(returncode=1, stderr='unknown')], 'Printer not found'),
+            ([cups('printer Q disabled since today -\n')], 'paused'),
+            ([cups('printer Q is idle.\n'), cups(returncode=1, stderr='no paper')], 'no paper'),
+            ([FileNotFoundError()], 'CUPS is not installed'),
+        ]
+        for results, msg in cases:
+            with self.assertRaisesMessage(RuntimeError, msg):
+                self.run_cups(*results)
+        with override_settings(PRINTER_NAME=''), self.assertRaisesMessage(RuntimeError, 'PRINTER_NAME'):
+            printing.print_pdf(str(self.f))
+
+
+class PrintQueueTests(SheetBase):
+    def setUp(self):
+        super().setUp()
+        self.item_ = self.items[0]
+        self.dir = Path(tempfile.mkdtemp())
+
+    def run_job(self, **kw):
+        with override_settings(PRINT_DIR=self.dir), mock.patch('orders.printing.print_pdf', **kw) as m:
+            return printing.run_next_job(), m
+
+    def test_empty_queue(self):
+        self.assertIsNone(self.run_job()[0])
+
+    def test_oldest_pending_job_is_printed_and_kept_as_a_file(self):
+        first = printing.queue_print(self.item_, PrintJob.Source.BUTTON)
+        printing.queue_print(self.items[1], PrintJob.Source.BUTTON)
+        job, m = self.run_job(return_value='Q-3')
+        name = f'{self.item_.item_code}_{first.pk}.pdf'
+        self.assertEqual((job.pk, job.status, job.printer_job, job.pdf_name, job.attempts), (first.pk, 'SENT', 'Q-3', name, 1))
+        self.assertIsNotNone(job.sent_at)
+        self.assertEqual(m.call_args_list, [mock.call(str(self.dir / name))])
+        self.assertTrue((self.dir / name).read_bytes().startswith(b'%PDF'))
+        self.assertEqual(PrintJob.objects.filter(status='PENDING').count(), 1)
+
+    def test_failures_retry_then_give_up(self):
+        printing.queue_print(self.item_, PrintJob.Source.BUTTON)
+        with self.assertLogs('orders.printing', 'ERROR'):
+            for n in range(1, printing.MAX_ATTEMPTS + 1):
+                job, _m = self.run_job(side_effect=RuntimeError('Printer is paused (disabled)'))
+                self.assertEqual((job.attempts, job.status), (n, 'FAILED' if n == printing.MAX_ATTEMPTS else 'PENDING'))
+        self.assertIn('paused', job.error)
+        self.assertIsNone(self.run_job()[0])
+
+    def test_worker_once_empties_the_queue(self):
+        for item in self.items:
+            printing.queue_print(item, PrintJob.Source.BUTTON)
+        out = io.StringIO()
+        # close_old_connections() would close the test's own connection (it runs inside a transaction)
+        with override_settings(PRINT_DIR=self.dir, PRINT_DRY_RUN=True), \
+                mock.patch('orders.management.commands.print_worker.close_old_connections'):
+            call_command('print_worker', '--once', stdout=out)
+        self.assertEqual(set(PrintJob.objects.values_list('status', flat=True)), {'SENT'})
+        self.assertIn('dry-run', out.getvalue())
+
+    def test_admin_retry_action(self):
+        job = PrintJob.objects.create(item=self.item_, source='BUTTON', status='FAILED', attempts=5, error='x')
+        self.client.force_login(User.objects.create_superuser('root', password='x'))
+        self.client.post('/admin/orders/printjob/', {'action': 'retry', '_selected_action': [job.pk]})
+        job.refresh_from_db()
+        self.assertEqual((job.status, job.attempts, job.error), ('PENDING', 0, ''))
+
+
+class ItemPrintViewTests(SheetBase):
+    def setUp(self):
+        super().setUp()
+        self.item_ = self.items[0]
+        self.url = f'/items/{self.item_.pk}/print/'
+        self.page = f'/orders/{self.order.job_number}/'
+        self.client.force_login(make_user('op', 'Operator'))
+
+    def test_print_queues_a_job_and_redirects_to_the_item_card(self):
+        r = self.client.post(self.url, follow=True)
+        self.assertRedirects(r, f'{self.page}#item-{self.item_.pk}', fetch_redirect_response=False)
+        self.assertContains(r, 'queued for printing')
+        job = PrintJob.objects.get()
+        self.assertEqual((job.item, job.source, job.status, job.assignment), (self.item_, 'BUTTON', 'PENDING', None))
+
+    def test_get_is_405_and_prints_nothing(self):
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+        self.assertFalse(PrintJob.objects.exists())
+
+    def test_anonymous_and_non_operator(self):
+        self.client.logout()
+        self.assertEqual(self.client.post(self.url).status_code, 302)
+        self.client.force_login(make_user('nobody'))
+        self.assertEqual(self.client.post(self.url).status_code, 403)
+        self.assertFalse(PrintJob.objects.exists())
+
+    def test_unknown_item_is_404(self):
+        self.assertEqual(self.client.post('/items/9999/print/').status_code, 404)
+        self.assertEqual(self.client.get('/items/9999/sheet/').status_code, 404)
+
+    def test_item_sheet_is_an_inline_pdf(self):
+        r = self.client.get(f'/items/{self.item_.pk}/sheet/')
+        self.assertEqual((r.status_code, r['Content-Type']), (200, 'application/pdf'))
+        self.assertTrue(r.content.startswith(b'%PDF'))
+        self.client.logout()
+        self.assertEqual(self.client.get(f'/items/{self.item_.pk}/sheet/').status_code, 302)
+
+    def test_order_page_has_one_print_form_per_item_and_the_preview_link(self):
+        html = self.client.get(self.page).content.decode()
+        self.assertEqual(html.count('action="/items/'), 2)
+        self.assertIn('Preview all sheets', html)
+        self.client.force_login(make_user('nobody'))  # no role: the page itself is closed
+        self.assertEqual(self.client.get(self.page).status_code, 403)
 
 
 class CustomerTests(TestCase):

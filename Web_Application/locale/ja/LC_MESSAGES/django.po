@@ -1635,6 +1635,24 @@ msgstr "受注一覧に戻る"
 msgid "Print sheet"
 msgstr "指示書を印刷"
 
+#: .\templates\orders\order_detail.html:10
+msgid "Preview all sheets"
+msgstr "全指示書をプレビュー"
+
+#: .\templates\orders\order_detail.html:33
+msgid "Open sheet (PDF)"
+msgstr "指示書を開く（PDF）"
+
+#: .\orders\views.py
+#, python-format
+msgid "Sheet of %(code)s sent to the printer (job %(job)s)."
+msgstr "%(code)s の指示書をプリンターに送信しました（ジョブ %(job)s）。"
+
+#: .\orders\views.py
+#, python-format
+msgid "Could not print the sheet of %(code)s: %(error)s"
+msgstr "%(code)s の指示書を印刷できませんでした: %(error)s"
+
 #: .\templates\orders\order_detail.html:11
 msgid "Export events (CSV)"
 msgstr "履歴をCSV出力"
@@ -3354,6 +3372,218 @@ msgstr "品目 %(item)s をキャンセルしました。"
 #, python-format
 msgid "Item %(item)s marked as shipped."
 msgstr "品目 %(item)s を出荷済みにしました。"
+
+#: .\core\views.py:23
+msgid "Today"
+msgstr "今日"
+
+#: .\core\views.py:23
+msgid "This week"
+msgstr "今週"
+
+#: .\core\views.py:23
+msgid "This month"
+msgstr "今月"
+
+# CHECK: also the title of the Completed page and its column; 完了日 is the date, 完了 alone is the status
+#: .\templates\tracking\completed.html:4 .\templates\tracking\completed.html:7
+#: .\templates\tracking\completed.html:29 .\templates\tracking\shipping.html:30
+msgid "Completed"
+msgstr "完了日"
+
+#: .\templates\tracking\completed.html:20 .\templates\tracking\shipping.html:22
+msgid "Completed from"
+msgstr "完了日（から）"
+
+#: .\templates\tracking\completed.html:21 .\templates\tracking\shipping.html:23
+msgid "Completed to"
+msgstr "完了日（まで）"
+
+# CHECK: same word as Overdue; here it compares the completion date with the due date
+#: .\templates\tracking\completed.html:41
+msgid "Late"
+msgstr "納期遅れ"
+
+#: .\templates\tracking\shipping.html:31
+msgctxt "days since completion"
+msgid "Waiting"
+msgstr "経過日数"
+
+#: .\templates\tracking\completed.html:52
+msgid "No completed items match."
+msgstr "該当する完了済みの品目はありません。"
+
+#: .\orders\views.py:40
+msgid "Recently completed"
+msgstr "完了日（新しい順）"
+#: .\orders\admin.py
+msgid "Print the selected jobs again"
+msgstr "選択した印刷ジョブを再印刷する"
+
+#: .\orders\models.py
+msgid "Sent to printer"
+msgstr "プリンターに送信済み"
+
+#: .\orders\models.py
+msgid "Failed"
+msgstr "失敗"
+
+# CHECK: print job source = printed because a tag was linked
+#: .\orders\models.py
+msgid "Tag linked"
+msgstr "タグ紐付け時"
+
+#: .\orders\models.py
+msgid "Print button"
+msgstr "印刷ボタン"
+
+# CHECK: what started the print job (tag link or print button)
+#: .\orders\models.py
+msgid "source"
+msgstr "きっかけ"
+
+#: .\orders\models.py
+msgid "attempts"
+msgstr "試行回数"
+
+#: .\orders\models.py
+msgid "printer job"
+msgstr "プリンタージョブ番号"
+
+#: .\orders\models.py
+msgid "PDF file"
+msgstr "PDFファイル"
+
+#: .\orders\models.py
+msgid "error"
+msgstr "エラー"
+
+#: .\orders\models.py
+msgid "sent at"
+msgstr "送信日時"
+
+#: .\orders\models.py
+msgid "print job"
+msgstr "印刷ジョブ"
+
+#: .\orders\models.py
+msgid "print jobs"
+msgstr "印刷ジョブ"
+
+#: .\orders\views.py
+#, python-format
+msgid "Sheet of %(code)s queued for printing."
+msgstr "%(code)s の指示書を印刷待ちに追加しました。"
+
+# CHECK: "ライブ" as the word next to the dot; the manual calls it the Live dot
+#: .\templates\includes\live_dot.html:1
+msgid "Live"
+msgstr "ライブ"
+
+#: .\templates\includes\live_dot.html:1
+msgid "Live: this page updates by itself"
+msgstr "ライブ: この画面は自動で更新されます"
+
+#: .\templates\includes\live_dot.html:1
+msgid "Offline: retrying"
+msgstr "オフライン: 再接続しています"
+
+#: .\templates\includes\live_dot.html:1
+msgid "Paused: reload the page"
+msgstr "一時停止: 画面を再読み込みしてください"
+
+# CHECK: short toast shown after the page reloaded itself
+#: .\templates\includes\live_dot.html:1
+msgid "Updated: new activity"
+msgstr "更新しました: 新しい動きがあります"
+
+#: .\tracking\services.py:1
+#, python-format
+msgid "Item %(item)s is %(status)s, so no tag can be linked to it."
+msgstr "品目 %(item)s は「%(status)s」のため、タグを紐付けられません。"
+
+#: .\templates\orders\order_detail.html:1
+#, python-format
+msgid "Back to %(page)s"
+msgstr "%(page)sに戻る"
+
+#: .\templates\tracking\shipping.html:1
+msgid "Shipped items"
+msgstr "出荷済み品目"
+
+#: .\templates\tracking\shipping.html:1
+msgid "Year"
+msgstr "年"
+
+#: .\templates\tracking\shipping.html:1
+msgid "All months"
+msgstr "すべての月"
+
+#: .\templates\tracking\shipping.html:1
+#, python-format
+msgctxt "month number in a dropdown"
+msgid "%(n)s"
+msgstr "%(n)s月"
+
+# CHECK: summary line above the shipped items list
+#: .\templates\tracking\shipping.html:1
+#, python-format
+msgid "%(n)s items shipped, %(k)s on time (%(p)s%%)"
+msgstr "%(n)s 件出荷、うち納期内 %(k)s 件（%(p)s%%）"
+
+# CHECK: column header: on time or late
+#: .\templates\tracking\shipping.html:1
+msgid "Delivery"
+msgstr "納期状況"
+
+#: .\templates\tracking\shipping.html:1
+msgid "Nothing was shipped in this period."
+msgstr "この期間に出荷した品目はありません。"
+
+#: .\templates\tracking\tag_manage.html:1
+msgid "Quick filters"
+msgstr "絞り込み"
+
+#: .\tracking\views.py:1
+msgid "All linked tags"
+msgstr "紐付け中のタグすべて"
+
+# CHECK: closed = cancelled or shipped; same wording as the glossary
+#: .\tracking\views.py:1
+msgid "Closed items (cancelled or shipped)"
+msgstr "出荷・キャンセル済みの品目"
+
+#: .\tracking\views.py:1
+msgid "Complete, not shipped"
+msgstr "完了（未出荷）"
+
+#: .\templates\tracking\tag_manage.html:1
+msgid "Select all"
+msgstr "すべて選択"
+
+#: .\templates\tracking\tag_manage.html:1
+msgid "Release selected"
+msgstr "選択したタグを解除"
+
+# CHECK: {n} is replaced by script; keep it
+#: .\templates\tracking\tag_manage.html:1
+msgid "Release {n} selected tags?"
+msgstr "選択した {n} 件のタグを解除しますか？"
+
+# CHECK: {k} is replaced by script; keep it
+#: .\templates\tracking\tag_manage.html:1
+msgid "{k} of them are still being worked on."
+msgstr "そのうち {k} 件は作業中の品目です。"
+
+#: .\tracking\views.py:1
+#, python-format
+msgid "Released %(n)s tags."
+msgstr "%(n)s 件のタグを解除しました。"
+
+#: .\tracking\views.py:1
+#, python-format
+msgid "Released %(n)s tags; %(k)s skipped (already released or not found)."
+msgstr "%(n)s 件のタグを解除しました（%(k)s 件は解除済みまたは見つからないためスキップ）。"
 
 #~ msgid "Back to Tags"
 #~ msgstr "タグ管理に戻る"

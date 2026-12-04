@@ -8,6 +8,10 @@ menu "Factory Server"
         string "Path that receives scans"
         default "/record_scan"
 
+    config FACTORY_API_KEY
+        string "API key sent in the X-API-Key header"
+        default ""
+
     config FACTORY_SERVER_TIMEOUT_MS
         int "HTTP timeout (ms)"
         default 5000

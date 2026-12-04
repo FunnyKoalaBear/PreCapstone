@@ -23,7 +23,7 @@ from django.test import TransactionTestCase, override_settings
 from django.utils import timezone, translation
 
 from core.testing import TestCase, make_user
-from orders.models import Customer, Order, OrderItem, Process, RouteStep, Vendor
+from orders.models import Customer, Order, OrderItem, PrintJob, Process, RouteStep, Vendor
 
 from .forms import AssignTagForm
 from .matrix import matrix as build_matrix
@@ -207,7 +207,7 @@ class TagSearchAndHistoryTests(TestCase):
         uids, r = self.history()
         self.assertEqual(uids, ['NEW1', 'OLD1'])
         self.assertContains(r, 'In use')
-        self.assertContains(r, f'href="/orders/{self.item.order.job_number}/"')
+        self.assertContains(r, f'href="/orders/{self.item.order.job_number}/?from=')
 
     def test_history_custom_range_and_fallbacks(self):
         self.link('D10', 20, 10)
@@ -788,7 +788,7 @@ class BoxesPageTests(OverviewBase):
                              ('?status=at_vendor&vendor_late=1', 'Vendor overdue'), ('', 'Active boxes')):
             r = self.client.get('/boxes/' + query)
             self.assertEqual(r.context['title'], title)
-            self.assertContains(r, f'<h1>{title}</h1>')
+            self.assertContains(r, f'<h1>{title} <span class="live-dot"')
             self.assertContains(r, f'<title>{title} - Factory Tracker</title>')
         self.assertNotContains(self.client.get('/boxes/?status=waiting&stagnant=1'), '<h1>Boxes')
 
@@ -1047,6 +1047,7 @@ class ReplaceTagTests(OverviewBase):
         self.assertFalse(Event.objects.exists())
 
 
+
 class ScanApiTests(TestCase):
     def setUp(self):
         self.device = ScannerDevice.objects.create(name='D')
@@ -1154,6 +1155,195 @@ class ScanApiTests(TestCase):
 
     def test_auto_bad_key(self):
         self.assertEqual(self.auto(key='nope').status_code, 401)
+
+
+
+class ScanPreviewApiTests(TestCase):
+    def setUp(self):
+        self.device = ScannerDevice.objects.create(name='D')
+        self.mat = Process.objects.create(name='Mat', kind=K.MATERIAL)
+        self.mach = Process.objects.create(name='Mach', kind=K.MACHINING)
+        order = Order.objects.create(customer=Customer.objects.create(name='C'), customer_order_number='PO-7', due_date=date(2026, 12, 1))
+        self.item = OrderItem.objects.create(order=order, part_name='P', quantity=4, material='S45C', drawing_number='DW-1', revision='B')
+        RouteStep.objects.create(item=self.item, sequence=1, process=self.mat)
+        RouteStep.objects.create(item=self.item, sequence=2, process=self.mach)
+        TagAssignment.objects.create(tag=Tag.objects.create(uid='AB12'), item=self.item)
+        self.key = {'HTTP_X_API_KEY': self.device.api_key}
+
+    def preview(self, uid='ab12', **headers):
+        return self.client.get('/api/scan-preview/', {'tag_uid': uid}, **(headers or self.key))
+
+    def scan(self):
+        return self.client.post('/api/scan/', json.dumps({'tag_uid': 'AB12'}), content_type='application/json', **self.key)
+
+    def test_needs_key(self):
+        self.assertEqual(self.preview(HTTP_X_API_KEY='nope').status_code, 401)
+
+    def test_missing_tag(self):
+        r = self.client.get('/api/scan-preview/', **self.key)
+        self.assertEqual((r.status_code, r.json()['error']), (400, 'invalid'))
+
+    def test_unassigned_tag(self):
+        r = self.preview('ZZ')
+        self.assertEqual((r.status_code, r.json()), (404, {'ok': False, 'error': 'unassigned_tag'}))
+
+    def test_next_step_and_item_details(self):
+        j = self.preview().json()
+        self.assertEqual((j['state'], j['tag_uid'], j['item']), ('next', 'AB12', self.item.item_code))
+        self.assertEqual((j['step'], j['steps'], j['event_type'], j['process_id'], j['process_name']), (1, 2, 'ARRIVED', self.mat.pk, 'Mat'))
+        self.assertEqual((j['part'], j['material'], j['drawing_number'], j['revision'], j['quantity']), ('P', 'S45C', 'DW-1', 'B', 4))
+        self.assertEqual((j['customer'], j['order_number'], j['due']), ('C', 'PO-7', '2026-12-01'))
+        self.assertEqual(j['ordered'], timezone.localdate(self.item.order.created_at).isoformat())
+        self.device.refresh_from_db()
+        self.assertIsNotNone(self.device.last_seen)
+
+    def test_saves_nothing(self):
+        self.preview()
+        self.preview()
+        self.assertEqual(Event.objects.count(), 0)
+
+    @override_settings(SCAN_REPEAT_SECONDS=0)
+    def test_matches_what_the_scan_then_records(self):
+        for step, event_type, process in ((1, 'ARRIVED', self.mat), (2, 'STARTED', self.mach), (2, 'FINISHED', self.mach)):
+            j = self.preview().json()
+            self.assertEqual((j['state'], j['step'], j['event_type'], j['process_id']), ('next', step, event_type, process.pk))
+            r = self.scan().json()
+            self.assertEqual((r['state'], r['event_type'], r['process_id']), ('recorded', event_type, process.pk))
+        j = self.preview().json()
+        self.assertEqual((j['state'], j['step'], j['steps']), ('finished', 2, 2))
+        self.assertNotIn('event_type', j)
+
+    def test_post_not_allowed(self):
+        self.assertEqual(self.client.post('/api/scan-preview/', **self.key).status_code, 405)
+
+class SetterApiTests(TestCase):
+    def setUp(self):
+        self.device = ScannerDevice.objects.create(name='Setter')
+        order = Order.objects.create(customer=Customer.objects.create(name='C'), due_date=date(2026, 12, 1))
+        self.one = OrderItem.objects.create(order=order, part_name='One', quantity=1)
+        self.two = OrderItem.objects.create(order=order, part_name='Two', quantity=1, box_count=2)
+        self.key = {'HTTP_X_API_KEY': self.device.api_key}
+
+    def items(self, query='', **headers):
+        return self.client.get('/api/assignable-items/' + query, **(headers or self.key))
+
+    def assign(self, body, **headers):
+        data = body if isinstance(body, str) else json.dumps(body)
+        return self.client.post('/api/assign/', data, content_type='application/json', **(headers or self.key))
+
+    def test_list_needs_key(self):
+        self.assertEqual(self.items(HTTP_X_API_KEY='nope').status_code, 401)
+        self.device.active = False
+        self.device.save()
+        self.assertEqual(self.items().status_code, 401)
+
+    def test_list_shows_items_with_free_slots(self):
+        assign_tag(self.one, 'A1')
+        assign_tag(self.two, 'B1')
+        j = self.items().json()
+        self.assertEqual((j['ok'], j['total'], j['offset']), (True, 1, 0))
+        self.assertEqual(j['items'], [{
+            'id': self.two.pk, 'item': self.two.item_code, 'part': 'Two', 'customer': 'C',
+            'due': '2026-12-01', 'linked': 1, 'boxes': 2, 'quantity': 1, 'order_number': '',
+            'ordered': timezone.localdate(self.two.order.created_at).isoformat(), 'steps': 0,
+        }])
+        self.device.refresh_from_db()
+        self.assertIsNotNone(self.device.last_seen)
+
+    def test_list_counts_route_steps_and_shows_the_order_number(self):
+        order = self.one.order
+        order.customer_order_number = 'PO-7'
+        order.save()
+        for n, name in enumerate(('Mill', 'Lathe'), 1):
+            RouteStep.objects.create(item=self.one, sequence=n, process=Process.objects.create(name=name, kind=K.MACHINING))
+        one = self.items().json()['items'][0]
+        self.assertEqual((one['id'], one['steps'], one['order_number']), (self.one.pk, 2, 'PO-7'))
+        self.assertEqual(self.items().json()['items'][1]['steps'], 0)
+
+    def test_list_pages(self):
+        j = self.items('?offset=1&limit=1').json()
+        self.assertEqual((j['total'], [i['id'] for i in j['items']]), (2, [self.two.pk]))
+        for q in ('?limit=0', '?limit=51', '?offset=-1', '?limit=x'):
+            self.assertEqual((self.items(q).status_code, self.items(q).json()['error']), (400, 'invalid'), q)
+
+    def test_assign_links_tag(self):
+        r = self.assign({'tag_uid': ' ab12 ', 'item': self.two.pk})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json(), {'ok': True, 'state': 'assigned', 'tag_uid': 'AB12', 'item': self.two.item_code, 'linked': 1, 'boxes': 2, 'print': 'queued'})
+        a = TagAssignment.objects.get(end_at__isnull=True)
+        self.assertEqual(a.item, self.two)
+        job = PrintJob.objects.get()
+        self.assertEqual((job.item, job.assignment, job.source, job.status), (self.two, a, PrintJob.Source.ASSIGN, PrintJob.Status.PENDING))
+        self.device.refresh_from_db()
+        self.assertIsNotNone(self.device.last_seen)
+
+    def test_assign_needs_key(self):
+        self.assertEqual(self.assign({'tag_uid': 'AB', 'item': self.one.pk}, HTTP_X_API_KEY='nope').status_code, 401)
+        self.assertFalse(TagAssignment.objects.exists())
+
+    def test_assign_refused_cases(self):
+        assign_tag(self.one, 'USED')
+        Tag.objects.create(uid='OFF', active=False)
+        for body in ({'tag_uid': 'USED', 'item': self.two.pk}, {'tag_uid': 'OFF', 'item': self.two.pk}, {'tag_uid': 'NEW', 'item': self.one.pk}):
+            r = self.assign(body)
+            self.assertEqual((r.status_code, r.json()['error']), (409, 'refused'), body)
+        self.assertEqual(TagAssignment.objects.count(), 1)
+        self.assertFalse(PrintJob.objects.exists())
+
+    def test_refusals_say_why(self):
+        assign_tag(self.one, 'USED')
+        Tag.objects.create(uid='OFF', active=False)
+        cases = [
+            ({'tag_uid': 'USED', 'item': self.two.pk}, {'reason': 'tag_in_use', 'current_item': self.one.item_code}),
+            ({'tag_uid': 'OFF', 'item': self.two.pk}, {'reason': 'tag_inactive'}),
+            ({'tag_uid': 'NEW', 'item': self.one.pk}, {'reason': 'item_full'}),
+        ]
+        for body, want in cases:
+            j = self.assign(body).json()
+            self.assertEqual({k: j.get(k) for k in want}, want, body)
+
+    def test_replace_moves_the_tag_to_the_new_item(self):
+        old = assign_tag(self.one, 'USED')
+        r = self.assign({'tag_uid': 'USED', 'item': self.two.pk, 'replace': True})
+        self.assertEqual((r.status_code, r.json()['released'], r.json()['item']), (200, self.one.item_code, self.two.item_code))
+        old.refresh_from_db()
+        self.assertIsNotNone(old.end_at)
+        self.assertEqual(TagAssignment.objects.get(end_at__isnull=True).item, self.two)
+        self.assertEqual(PrintJob.objects.get().item, self.two)
+
+    def test_replace_is_undone_when_the_new_item_is_full(self):
+        assign_tag(self.one, 'A1')
+        old = assign_tag(self.two, 'USED')
+        r = self.assign({'tag_uid': 'USED', 'item': self.one.pk, 'replace': True})
+        self.assertEqual((r.status_code, r.json()['reason']), (409, 'item_full'))
+        old.refresh_from_db()
+        self.assertIsNone(old.end_at)
+
+    def test_replace_must_be_true_not_just_truthy(self):
+        assign_tag(self.one, 'USED')
+        r = self.assign({'tag_uid': 'USED', 'item': self.two.pk, 'replace': 'yes'})
+        self.assertEqual((r.status_code, r.json()['reason']), (409, 'tag_in_use'))
+
+    def test_failed_print_queue_rolls_back_the_link(self):
+        with mock.patch('tracking.api.queue_print', side_effect=RuntimeError('db down')), self.assertRaises(RuntimeError):
+            self.assign({'tag_uid': 'AB12', 'item': self.two.pk})
+        self.assertFalse(TagAssignment.objects.exists())
+
+    def test_assign_bad_requests(self):
+        for body in ('{bad', {'item': self.one.pk}, {'tag_uid': ' ', 'item': self.one.pk}, {'tag_uid': 'AB'},
+                     {'tag_uid': 'AB', 'item': '1'}, {'tag_uid': 'AB', 'item': True}, {'tag_uid': 'AB', 'item': 999999}):
+            r = self.assign(body)
+            self.assertEqual((r.status_code, r.json()['error']), (400, 'invalid'), body)
+        self.assertFalse(TagAssignment.objects.exists())
+
+    def test_wrong_methods(self):
+        self.assertEqual(self.client.get('/api/assign/', **self.key).status_code, 405)
+        self.assertEqual(self.client.post('/api/assignable-items/', **self.key).status_code, 405)
+
+    def test_assigned_tag_then_scans(self):
+        self.assign({'tag_uid': 'AB12', 'item': self.one.pk})
+        r = self.client.post('/api/scan/', json.dumps({'tag_uid': 'AB12'}), content_type='application/json', **self.key)
+        self.assertNotEqual(r.status_code, 404)
 
 
 class CorrectEventTests(TestCase):
@@ -1301,7 +1491,7 @@ class ProgressMatrixTests(TestCase):
         page = self.client.get('/')
         self.assertContains(page, 'colspan="2"')
         self.assertContains(page, 'Demo Plating')
-        self.assertContains(page, f'data-href="/orders/{item.order.job_number}/"')
+        self.assertContains(page, f'data-href="/orders/{item.order.job_number}/?from=%2F"')
 
     def test_short_routes_are_padded_to_the_widest(self):
         self.make(days=1, route=[self.mat])
@@ -1970,7 +2160,7 @@ class ShippedTests(TestCase):
         self.ship_at(late, timezone.make_aware(datetime(2031, 3, 11, 10, 0), tz))
         r = self.client.get('/shipping/')
         self.assertEqual([x['item'] for x in r.context['ready']], [ready])
-        self.assertEqual(r.context['months'], [{'month': '2031-03', 'shipped': 2, 'on_time': 1, 'rate': 50}])
+        self.assertEqual([{k: v for k, v in m.items() if k != 'url'} for m in r.context['months']], [{'month': '2031-03', 'shipped': 2, 'on_time': 1, 'rate': 50}])
         self.assertContains(r, '50%')
         self.assertContains(r, ready.item_code)
 
@@ -2370,7 +2560,7 @@ class ShippingFilterTests(TestCase):
 
     def test_page_has_two_scroll_panels_and_both_filter_forms(self):
         html = self.client.get('/shipping/').content.decode()
-        self.assertEqual(html.count('class="scroll-panel"'), 2)
+        self.assertEqual(html.count('class="scroll-panel"'), 3)
         for name in ('r_q', 'r_customer', 'due_from', 'due_to', 'm_q', 'm_customer', 'month_from', 'month_to'):
             self.assertIn(f'name="{name}"', html)
 

@@ -160,6 +160,9 @@ Use these terms for every translation in `locale/ja`. Terms marked `?` are the l
 | Worker | 作業者 |
 | Actual qty / Defects | 実績数 / 不良数 |
 | Print sheet | 指示書を印刷 |
+| Print job | 印刷ジョブ |
+| Queued for printing | 印刷待ち |
+| Sent to printer | プリンターに送信済み |
 
 ## Terms added for results
 
@@ -410,3 +413,29 @@ Use these terms for every translation in `locale/ja`. Terms marked `?` are the l
 | English | Japanese |
 |---|---|
 | required (read after a label) | 必須 |
+
+## Terms added for the Completed page
+
+| English | Japanese |
+|---|---|
+| Today / This week / This month | 今日 / 今週 / 今月 |
+| Completed (the date; page title; column) | 完了日 ? |
+| Recently completed (sort option) | 完了日（新しい順） |
+| Completed from / Completed to | 完了日（から） / 完了日（まで） |
+| Waiting (days since completion, Shipping column) | 経過日数 |
+| Late (completed after the due date) | 納期遅れ ? |
+| On time | 納期内 |
+| Live (dot next to the page title) | ライブ ? |
+| Offline: retrying | オフライン: 再接続しています |
+| Paused: reload the page | 一時停止: 画面を再読み込みしてください |
+| Updated: new activity (toast) | 更新しました: 新しい動きがあります |
+| Closed item (cancelled or shipped) | 出荷・キャンセル済みの品目 ? |
+| Released (box card on the order page) | 解除済み |
+| Back to <page> | <page>に戻る |
+| Shipped items (list on the Shipping page) | 出荷済み品目 |
+| Year / All months / 1月-12月 | 年 / すべての月 / 1月〜12月 |
+| Delivery (on time or late) | 納期状況 ? |
+| Release selected | 選択したタグを解除 |
+| Select all | すべて選択 |
+| Quick filters (Tags page) | 絞り込み |
+| Complete, not shipped | 完了（未出荷） |

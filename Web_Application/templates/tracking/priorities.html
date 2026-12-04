@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% load i18n duration panels %}
+{% load static i18n duration panels %}
 
 {% block title %}{% trans "Priorities" %} - {% trans "Factory Tracker" %}{% endblock %}
 
 {% block content %}
-  <h1>{% trans "Priorities" %}</h1>
+  <h1>{% trans "Priorities" %} {% include "includes/live_dot.html" %}</h1>
 
   <nav class="tier-filters">
     <a href="{% url 'priorities' %}?sort={{ sort }}"{% if not tier %} class="active"{% endif %}>{% trans "All" %} ({{ total }})</a>
@@ -46,7 +46,7 @@
         <tbody>
           {% for r in rows %}
             <tr>
-              <td><a href="{% url 'order_detail' r.item.order.job_number %}">{% include "includes/item_box.html" with item=r.item caption=r.caption %}</a></td>
+              <td><a href="{% order_link r.item.order.job_number %}">{% include "includes/item_box.html" with item=r.item caption=r.caption %}</a></td>
               <td>{{ r.item.part_name }}</td>
               <td>{{ r.item.order.customer }}</td>
               <td class="tnum">{{ r.item.order.due_date|date:"Y-m-d" }}</td>
@@ -65,3 +65,5 @@
     <p>{% trans "Nothing needs attention." %}</p>
   {% endif %}
 {% endblock %}
+
+{% block scripts %}<script src="{% static 'js/live.js' %}" defer></script>{% endblock %}

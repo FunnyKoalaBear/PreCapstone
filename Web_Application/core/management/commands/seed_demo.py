@@ -11,13 +11,13 @@ from django.db.models import Case, ProtectedError, Q, Value, When
 from django.utils import timezone
 
 from core.models import SiteSetting
-from orders.models import Customer, Order, OrderItem, Process, RouteStep, Vendor
+from orders.models import Customer, Order, OrderChange, OrderItem, PrintJob, Process, RouteStep, Vendor
 from tracking.models import DefectCause, Event, Machine, ScannerDevice, Tag, TagAssignment, Worker
 from tracking.services import record_event
 from tracking.status import DONE, item_statuses
 
 from ._demo_bulk import seed_bulk
-from ._demo_photos import DEMO_DIR
+from ._demo_photos import DEMO_DIR, demo_drawing
 
 DATA_DIR = settings.BASE_DIR / 'docs' / 'demo-data'
 # default vendor code per process name, and lead days per vendor code (the CSV files carry neither)
@@ -94,6 +94,7 @@ class Command(BaseCommand):
         ev.filter(corrects__isnull=False).delete()
         ev.delete()
         TagAssignment.objects.filter(Q(tag__uid__in=uids) | Q(item__order__in=orders)).delete()
+        OrderChange.objects.filter(order__in=orders).delete()  # edit history of demo orders would block the delete
         orders.delete()
         Tag.objects.filter(uid__in=uids).delete()
         User.objects.filter(username__startswith='demo_').delete()
@@ -165,7 +166,9 @@ class Command(BaseCommand):
 
         full = ['Milling', 'Lathe', 'Assembly', 'Inspection']
         # 1 Healthy: material arrived, two steps done with a 4h wait, third running
-        make('Healthy', c1, 'ブラケット', ['Material'] + full, 10, '0781DD5E', 'TY-2610-014', ids=('BRK-100', 'DWG-1001', 'A'))
+        healthy = make('Healthy', c1, 'ブラケット', ['Material'] + full, 10, '0781DD5E', 'TY-2610-014', ids=('BRK-100', 'DWG-1001', 'A'))
+        healthy.drawing_file.name = demo_drawing('1001')  # only this one and the split item have a drawing
+        healthy.save(update_fields=['drawing_file'])
         scan('0781DD5E', 'Material', 'ARRIVED', ago(hours=34))
         for name, s, f in (('Milling', 30, 26), ('Lathe', 22, 18)):
             scan('0781DD5E', name, 'STARTED', ago(hours=s))
@@ -222,6 +225,8 @@ class Command(BaseCommand):
         # 10 Split item: 3 boxes expected; one finished, one at step 2, one not linked yet
         route = ['Milling', 'Lathe', 'Assembly']
         split = make('Split item', c1, 'フレーム', route, 8, 'C36F67C6', 'TY-2610-018', box_count=3)
+        split.drawing_file.name = demo_drawing('1018')  # it still needs a tag, so the setter can show this drawing
+        split.save(update_fields=['drawing_file'])
         link(split, 'D795A680')
         for name, s, f in (('Milling', 40, 36), ('Lathe', 34, 30), ('Assembly', 28, 24)):
             scan('C36F67C6', name, 'STARTED', ago(hours=s))
@@ -242,11 +247,21 @@ class Command(BaseCommand):
         # The healthy order's assembly is only partly done
         self.manual(d1, '0781DD5E', procs['Assembly'], Event.Type.PARTIAL, ago(hours=1), 'Half of the pieces')
         self.add_results(created, d1)
+        self.add_print_jobs(created)
         bulk = seed_bulk(procs, {v.code: v for v in vendors.values()}, (d1, d2))
         self.stdout.write(self.style.SUCCESS(f'Created {len(created)} scenario orders and {bulk} history orders:'))
         statuses = item_statuses([item for _label, item in created])
         for label, item in created:
             self.stdout.write(f'  {item.order.job_number}  {label:<18} {statuses[item.pk].code}')
+
+    def add_print_jobs(self, created):
+        """Print history for the Print jobs admin: each tag link printed its sheet, one button reprint failed."""
+        for n, (_label, item) in enumerate(created, 1):
+            for a in item.tagassignment_set.all():
+                PrintJob.objects.create(item=item, assignment=a, source=PrintJob.Source.ASSIGN, status=PrintJob.Status.SENT,
+                                        attempts=1, printer_job=f'demo-{n}', created_at=a.start_at, sent_at=a.start_at)
+        PrintJob.objects.create(item=created[0][1], source=PrintJob.Source.BUTTON, status=PrintJob.Status.FAILED,
+                                attempts=5, error='RuntimeError: Printer is paused (disabled)')
 
     def add_results(self, created, device):
         """Quantity-done results for finished steps; about one in ten has 1-2 defects, work spread over the CSV workers and machines."""

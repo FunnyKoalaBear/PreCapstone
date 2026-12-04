@@ -129,21 +129,42 @@ def _drawing_pages(item):
         return list(_message_page(_('The drawing could not be read.')))
 
 
-def order_pdf(order):
-    """Work instruction sheets for every item of the order; each drawing follows its sheet so duplex printing puts it on the back."""
-    _register_font()
+def _item_pages(item, extra_image=None):
+    """Pages of one item: its sheet, then (if it has a drawing) the drawing on the back, padded to an even count."""
+    pages = list(PdfReader(io.BytesIO(_sheet(item))).pages)
+    if item.drawing_file:
+        if len(pages) % 2 == 0:
+            pages += _blank()
+        pages += _drawing_pages(item)
+        if len(pages) % 2:
+            pages += _blank()
+    if extra_image is not None:
+        pages += _image_page(extra_image)
+    return pages
+
+
+def _write(pages):
     writer = PdfWriter()
-    for item in order.items.select_related('order__customer'):
-        sheet = list(PdfReader(io.BytesIO(_sheet(item))).pages)
-        pages = list(sheet)
-        if item.drawing_file:
-            if len(pages) % 2 == 0:
-                pages += _blank()
-            pages += _drawing_pages(item)
-            if len(pages) % 2:
-                pages += _blank()
-        for p in pages:
-            writer.add_page(p)
+    for p in pages:
+        writer.add_page(p)
     out = io.BytesIO()
     writer.write(out)
     return out.getvalue()
+
+
+def order_pdf(order):
+    """Work instruction sheets for every item of the order; each drawing follows its sheet so duplex printing puts it on the back."""
+    _register_font()
+    return _write([p for item in order.items.select_related('order__customer') for p in _item_pages(item)])
+
+
+def item_pdf(item, extra_image=None):
+    """The work instruction sheet, optional item drawing, and optional extra image as PDF bytes."""
+    _register_font()
+    return _write(_item_pages(item, extra_image))
+
+
+def image_pdf(image):
+    """Create a one-page PDF from an image."""
+    _register_font()
+    return _write(_image_page(image))
